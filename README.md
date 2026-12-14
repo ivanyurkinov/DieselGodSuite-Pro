@@ -8,7 +8,7 @@ Offline industrial, heavy-duty diesel, marine, and automotive CAN/J1939/UDS diag
 
 ## 2. Installation & Interface Bring-Up
 ```bash
-git clone https://github.com ~/DieselGodSuite
+git clone https://github.com/ivanyurkinov/DieselGodSuite-Pro.git ~/DieselGodSuite
 cd ~/DieselGodSuite && python3 -m venv ~/can-env
 ~/can-env/bin/pip install -r requirements.txt
 # SLCAN / CANable 2.0 (-s5 = 250 kbps J1939 | -s6 = 500 kbps OBD-II):
