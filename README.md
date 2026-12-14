@@ -30,3 +30,9 @@ sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set u
 - **Gemini AI Diagnostics (Optional):** Set `export GEMINI_API_KEY="your_key"` in your shell or paste it into the AI tab when online; all core diagnostics work 100% offline.
 - **Interface Missing (`Device "can0" does not exist`):** Verify USB connection (`lsusb` / `ls /dev/ttyACM*`) and run `slcand` or `ip link set can0 up` before clicking Connect.
 - **No Bus Traffic:** Turn key to **IGNITION ON**, verify CAN-H/CAN-L polarity, and match bitrate (`250000` vs `500000`).
+
+## One-Click Installer
+```bash
+git clone https://github.com/ivanyurkinov/DieselGodSuite-Pro.git ~/DieselGodSuite
+cd ~/DieselGodSuite && ./install.sh
+```
