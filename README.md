@@ -36,3 +36,8 @@ sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set u
 git clone https://github.com/ivanyurkinov/DieselGodSuite-Pro.git ~/DieselGodSuite
 cd ~/DieselGodSuite && ./install.sh
 ```
+
+## 5. Pro Suite Tools
+- **Module Topology Scanner:** Sweeps 0x7E0–0x7E5 ECUs, reads VINs (0x22 0xF190), and exports CSV Health Reports.
+- **Change-Finder Sniffer:** Highlights changing byte positions and masks static background bus traffic.
+- **Guided Actuators:** Automates 0x10 0x03 + 0x3E 0x00 before running UDS routines.

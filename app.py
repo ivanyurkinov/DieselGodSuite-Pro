@@ -1,3 +1,4 @@
+from pro_tools import ProToolsTab
 import json
 import json
 import sys, os, csv, socket, struct, subprocess, threading, time, sqlite3
@@ -208,7 +209,7 @@ class MainWindow(QMainWindow):
         t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(os.getenv(chr(71)+chr(69)+chr(77)+chr(73)+chr(78)+chr(73)+chr(95)+chr(65)+chr(80)+chr(73)+chr(95)+chr(75)+chr(69)+chr(89), "")); self.kin.setPlaceholderText("GEMINI_API_KEY...")
         l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
         ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask)
-        ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent")
+        ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite")
         self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
         self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
 
@@ -247,6 +248,8 @@ class MainWindow(QMainWindow):
         r = self.tbl.rowCount(); self.tbl.insertRow(r)
         for c, v in enumerate((ts, idh, inf, raw)): self.tbl.setItem(r, c, QTableWidgetItem(v))
         self.tbl.scrollToBottom()
+        try: self.pro.on_frame(int(idh, 16), bytes.fromhex(raw))
+        except Exception: pass
 
     def _tl(self, d):
         for k, v in d.items():
