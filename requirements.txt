@@ -1,0 +1,9 @@
+PySide6
+python-can
+cantools
+udsoncan
+can-isotp
+j1939
+pyserial
+google-genai
+rich

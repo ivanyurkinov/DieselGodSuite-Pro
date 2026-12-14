@@ -1,0 +1,285 @@
+import json
+import json
+import sys, os, csv, socket, struct, subprocess, threading, time, sqlite3
+import can, serial, cantools
+from PySide6.QtCore import Qt, QTimer, QObject, Signal
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QPushButton, QLabel, QComboBox, QLineEdit, QTabWidget, QTableWidget, QTableWidgetItem,
+    QTextEdit, QFileDialog, QGridLayout, QCheckBox, QHeaderView, QMessageBox)
+
+DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "diag.db")
+SPNS = [(190,"Engine Speed","RPM","Crankshaft speed"),(110,"Coolant Temp","C","Jacket water temp"),
+    (100,"Oil Pressure","kPa","Main oil gallery"),(94,"Fuel Pressure","kPa","Lift pump supply"),
+    (157,"Rail Pressure","MPa","Common rail fuel"),(102,"Boost Pressure","kPa","Intake manifold"),
+    (168,"Battery Voltage","V","Switched ECM power"),(3226,"Outlet NOx","ppm","SCR outlet NOx"),
+    (3251,"DPF Delta-P","kPa","DPF soot differential"),(1761,"DEF Level","%","DEF tank sender")]
+FMIS = [(0,"Above Normal - Severe"),(1,"Below Normal - Severe"),(2,"Erratic/Intermittent"),
+    (3,"Shorted High"),(4,"Shorted Low"),(5,"Open Circuit"),(6,"Grounded Circuit"),
+    (7,"Mechanical Not Responding"),(9,"CAN Timeout"),(12,"Bad Device"),(31,"Condition Exists")]
+DTCS = [("P0087","Generic","Rail Pressure Low","Check lift pump, relief valve, SCV."),
+    ("P0088","Generic","Rail Pressure High","Check rail sensor bias, regulator."),
+    ("P0299","Generic","Turbo Underboost","Check VGT linkage, CAC boots, MAP."),
+    ("P20EE","Generic","SCR NOx Efficiency Low","Test DEF dosing and NOx sensors."),
+    ("P2463","Generic","DPF Soot Restriction","Check delta-P tubes before regen."),
+    ("U0100","Generic","Lost Comm With ECM","Verify 60 ohms across CAN-H/L.")]
+class DiagnosticDB:
+    def __init__(self): pass
+    def lookup(self, spn, fmi):
+        with sqlite3.connect(DB) as c:
+            sr = c.execute("SELECT description, probable_causes || ' | ' || service_action FROM fault_codes WHERE code=?", (f"SPN {spn}",)).fetchone()
+            fr = c.execute("SELECT description, action FROM j1939_fmi WHERE fmi=?", (fmi,)).fetchone()
+            return (sr[0] if sr else f"SPN {spn}", fr[0] if fr else f"FMI {fmi}", (sr[1] if sr else "") + (" | " + fr[1] if fr else ""))
+    def search(self, q):
+        t = q.strip()
+        with sqlite3.connect(DB) as c:
+            if not t:
+                return list(c.execute("SELECT code, manufacturer, description, probable_causes || ' ' || service_action FROM fault_codes LIMIT 100"))
+            out = list(c.execute("SELECT code, manufacturer, description, probable_causes || ' ' || service_action FROM fault_fts WHERE fault_fts MATCH ? LIMIT 150", (f'"{t}"*',)))
+            if not out:
+                lk = f"%{t}%"
+                out = list(c.execute("SELECT code, manufacturer, description, probable_causes || ' ' || service_action FROM fault_codes WHERE code LIKE ? OR description LIKE ? LIMIT 150", (lk, lk)))
+            for r in c.execute("SELECT printf('0x%X', can_id), source_dbc, signal_name || ' (' || unit || ')', 'bit ' || start_bit || ' len ' || length FROM can_signals WHERE signal_name LIKE ? LIMIT 50", (f"%{t}%",)):
+                out.append(r)
+        return out
+    def import_csv(self, path):
+        cnt = 0
+        with open(path, newline="", encoding="utf-8-sig") as f, sqlite3.connect(DB) as c:
+            for r in csv.DictReader(f):
+                if r.get("code","").strip():
+                    c.execute("INSERT INTO fault_codes VALUES(NULL,'OBD2','CSV',?,?,?,?,?)", (r["code"].strip(), r.get("oem","OEM").strip(), r.get("description","").strip(), r.get("service_notes","").strip(), ""))
+                    cnt += 1
+            c.execute("INSERT INTO fault_fts(fault_fts) VALUES('rebuild')")
+        return cnt
+def decode_j1939(pgn, d):
+    out = {}
+    if len(d) < 8: return out
+    if pgn == 61444:
+        r = struct.unpack_from("<H", d, 3)[0]
+        if r != 0xFFFF: out["Engine RPM"] = f"{r*0.125:.1f} rpm"
+        if d[2] != 0xFF: out["Actual Torque"] = f"{d[2]-125} %"
+    elif pgn == 61443 and d[1] != 0xFF: out["Throttle Pedal"] = f"{d[1]*0.4:.1f} %"
+    elif pgn == 65262:
+        if d[0] != 0xFF: out["Coolant Temp"] = f"{d[0]-40} C"
+        if d[1] != 0xFF: out["Fuel Temp"] = f"{d[1]-40} C"
+    elif pgn == 65263:
+        if d[0] != 0xFF: out["Fuel Pressure"] = f"{d[0]*4} kPa"
+        if d[3] != 0xFF: out["Oil Pressure"] = f"{d[3]*4} kPa"
+    elif pgn == 65270:
+        if d[1] != 0xFF: out["Boost Pressure"] = f"{d[1]*2} kPa"
+        if d[2] != 0xFF: out["Intake Temp"] = f"{d[2]-40} C"
+    elif pgn == 65271 and struct.unpack_from('<H', d, 4)[0] != 0xFFFF:
+        out["Battery Voltage"] = f"{struct.unpack_from('<H', d, 4)[0]*0.05:.2f} V"
+    elif pgn == 65266 and struct.unpack_from('<H', d, 0)[0] != 0xFFFF:
+        out["Fuel Rate"] = f"{struct.unpack_from('<H', d, 0)[0]*0.05:.1f} L/h"
+    elif pgn == 65253 and struct.unpack_from('<I', d, 0)[0] != 0xFFFFFFFF:
+        out["Engine Hours"] = f"{struct.unpack_from('<I', d, 0)[0]*0.05:.1f} hrs"
+    elif pgn == 65272 and struct.unpack_from('<H', d, 4)[0] != 0xFFFF:
+        out["Trans Oil Temp"] = f"{struct.unpack_from('<H', d, 4)[0]*0.03125-273:.1f} C"
+    return out
+
+class BusWorker(QObject):
+    rx = Signal(str,str,str,str); telem = Signal(dict); fault = Signal(int,int,int); stat = Signal(str)
+    def __init__(self):
+        super().__init__(); self.run = False; self.bus = self.elm = self.kl = self.dbc = None; self.logs = []
+    def up_slcan(self, port="/dev/ttyACM0", br=250000, ifc="can0"):
+        flg = {125000:"-s4",250000:"-s5",500000:"-s6",1000000:"-s8"}.get(br,"-s5")
+        for c in [["sudo","pkill","-f",f"slcand.*{ifc}"],["sudo","slcand","-o","-c",flg,port,ifc],["sudo","ip","link","set","up",ifc]]: subprocess.run(c,check=False)
+
+    def start_can(self, ch="can0", fd=False):
+        self.stop()
+        try:
+            self.bus = can.interface.Bus(channel=ch, interface="socketcan", fd=fd); self.run = True
+            self.stat.emit(f"Connected: SocketCAN ({ch}, FD={fd})")
+            threading.Thread(target=self._can_loop, daemon=True).start()
+        except Exception as e: self.stat.emit(f"CAN Error: {e}")
+
+    def start_elm(self, host="192.168.0.10", port=35000):
+        self.stop()
+        try:
+            self.elm = socket.create_connection((host, port), timeout=5); self.run = True
+            self.stat.emit(f"Connected: ELM327 ({host}:{port})")
+            threading.Thread(target=self._elm_loop, daemon=True).start()
+        except Exception as e: self.stat.emit(f"ELM Error: {e}")
+    def start_kl(self, port="/dev/ttyUSB0", baud=10400):
+        self.stop()
+        try:
+            self.kl = serial.Serial(port, baudrate=baud, timeout=0.5); self.run = True
+            self.stat.emit(f"Connected: FTDI K-Line ({port})")
+            threading.Thread(target=self._kl_loop, daemon=True).start()
+        except Exception as e: self.stat.emit(f"K-Line Error: {e}")
+
+    def stop(self):
+        self.run = False
+        for o in (self.bus, self.elm, self.kl):
+            if o:
+                try: o.shutdown() if hasattr(o,"shutdown") else o.close()
+                except Exception: pass
+        self.bus = self.elm = self.kl = None; self.stat.emit("Disconnected")
+
+    def send(self, aid, dat, ext=True, fd=False):
+        if not self.bus: return False
+        try: self.bus.send(can.Message(arbitration_id=aid, data=dat, is_extended_id=ext, is_fd=fd)); return True
+        except Exception as e: self.stat.emit(f"TX Err: {e}"); return False
+    def _rec(self, l):
+        self.logs.append(l)
+        if len(self.logs) > 120: self.logs.pop(0)
+
+    def _can_loop(self):
+        while self.run and self.bus:
+            m = self.bus.recv(0.5)
+            if not m: continue
+            ts, raw = f"{m.timestamp:.3f}", m.data.hex(" ").upper()
+            idh = f"0x{m.arbitration_id:08X}" if m.is_extended_id else f"0x{m.arbitration_id:03X}"
+            inf, tl = ("CAN-FD" if m.is_fd else ("29-bit" if m.is_extended_id else "11-bit")), {}
+            if self.dbc:
+                try: tl.update({k: str(v) for k, v in self.dbc.decode_message(m.arbitration_id, m.data).items()}); inf += " [DBC]"
+                except Exception: pass
+            if m.is_extended_id:
+                pgn = (m.arbitration_id >> 8) & 0x3FFFF
+                if ((pgn >> 8) & 0xFF) < 240: pgn &= 0x3FF00
+                inf += f" PGN:{pgn} SA:0x{m.arbitration_id & 0xFF:02X}"; tl.update(decode_j1939(pgn, bytes(m.data)))
+                if pgn == 65226 and len(m.data) >= 6:
+                    spn = m.data[2] | (m.data[3] << 8) | ((m.data[4] & 0xE0) << 11)
+                    if spn > 0: self.fault.emit(spn, m.data[4] & 0x1F, m.data[5] & 0x7F)
+            if tl: self.telem.emit(tl)
+            self._rec(f"{ts}|{idh}|{inf}|{raw}"); self.rx.emit(ts, idh, inf, raw)
+    def _elm_loop(self):
+        cr = chr(13).encode()
+        for c in [b"ATZ"+cr, b"ATE0"+cr, b"ATL0"+cr, b"ATH1"+cr, b"ATSP0"+cr, b"ATMA"+cr]:
+            if not self.run: return
+            self.elm.sendall(c); time.sleep(0.25)
+        buf = ""
+        while self.run and self.elm:
+            try:
+                ch = self.elm.recv(512).decode(errors="ignore")
+                if not ch: break
+                buf += ch
+                while chr(13) in buf:
+                    ln, buf = buf.split(chr(13), 1); ln = ln.strip()
+                    if ln and ln != ">": ts = f"{time.time():.3f}"; self._rec(f"{ts}|ELM|{ln}"); self.rx.emit(ts,"ELM","CAN",ln)
+            except Exception: break
+
+    def _kl_loop(self):
+        while self.run and self.kl:
+            d = self.kl.read(64)
+            if d: ts = f"{time.time():.3f}"; raw = d.hex(" ").upper(); self._rec(f"{ts}|KL|{raw}"); self.rx.emit(ts,"KLINE","KWP",raw)
+def is_online():
+    try:
+        socket.setdefaulttimeout(2.0)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s: s.connect(("8.8.8.8", 53))
+        return True
+    except OSError: return False
+
+def ask_ai(key, q, logs, faults):
+    if not is_online(): return "[OFFLINE] Connect Wi-Fi/hotspot for AI Sniffer."
+    if not key.strip(): return "[NO API KEY] Paste GEMINI_API_KEY above."
+    try:
+        from google import genai
+        c = genai.Client(api_key=key.strip())
+        return c.models.generate_content(model="gemini-2.5-flash", contents=f"Master diesel/marine diagnostic engineer. Direct answers. FAULTS:{faults[-8:]} LOGS:{logs[-25:]} Q:{q}").text
+    except Exception as e: return f"[AI Error] {e}"
+
+CSS = "QWidget{background:#12151A;color:#E6EDF3;font-size:14px}QPushButton{background:#1F6FEB;color:#fff;border-radius:6px;padding:10px;font-weight:bold}QPushButton#r{background:#DA3633}QPushButton#s{background:#21262D;border:1px solid #30363D}QLineEdit,QComboBox,QTextEdit{background:#0D1117;border:1px solid #30363D;border-radius:5px;padding:8px}QTabBar::tab{background:#161B22;padding:12px 18px;font-weight:bold}QTabBar::tab:selected{background:#1F6FEB}QTableWidget{background:#0D1117;gridline-color:#21262D}"
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle("DieselGodSuite"); self.resize(1280, 800)
+        self.db = DiagnosticDB(); self.w = BusWorker(); self.cards = {}; self.faults = []
+        cw = QWidget(); self.setCentralWidget(cw); root = QVBoxLayout(cw); bar = QHBoxLayout()
+        self.adp = QComboBox(); self.adp.addItems(["Jhoinrch CANable 2.0 (SLCAN /dev/ttyACM0)","Native SocketCAN (can0)","ELM327 Wi-Fi","VAG-COM FTDI K-Line"])
+        self.br = QComboBox(); self.br.addItems(["250000","500000","125000","1000000"]); self.fd = QCheckBox("CAN-FD")
+        bc = QPushButton("Connect"); bc.clicked.connect(self._conn); bd = QPushButton("Disconnect"); bd.setObjectName("r"); bd.clicked.connect(self.w.stop)
+        self.bdg = QLabel("Net..."); [bar.addWidget(x) for x in (self.adp, self.br, self.fd, bc, bd, self.bdg)]; root.addLayout(bar)
+        self.tabs = QTabWidget(); root.addWidget(self.tabs)
+        t1 = QWidget(); l1 = QVBoxLayout(t1); gb = QHBoxLayout(); self.gpick = QComboBox(); self.gpick.setEditable(True)
+        self.gpick.addItems(["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque","Throttle Pedal","Fuel Pressure","Fuel Temp","Intake Temp","Fuel Rate","Engine Hours","Trans Oil Temp"])
+        ba = QPushButton("+ Add Gauge"); ba.clicked.connect(lambda: self._add_g(self.gpick.currentText()))
+        brg = QPushButton("- Remove"); brg.setObjectName("r"); brg.clicked.connect(lambda: self._rem_g(self.gpick.currentText()))
+        [gb.addWidget(x) for x in (QLabel("Gauge:"), self.gpick, ba, brg)]; l1.addLayout(gb); g = QGridLayout(); self.grid = g; self._load_g()
+        l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
+        t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
+        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
+        [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
+        self.dtbl = QTableWidget(0, 4); self.dtbl.setHorizontalHeaderLabels(["Code","OEM","Description","Notes"]); self.dtbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l2.addWidget(self.dtbl); self.tabs.addTab(t2, "2. Faults & DB")
+        t3 = QWidget(); l3 = QVBoxLayout(t3); pb = QHBoxLayout()
+        for nm, aid, hx, ex in [("Req DM1",0x18EA00F9,"CA FE 00",True),("UDS 10 03",0x7DF,"02 10 03 00 00 00 00 00",False),("Clear DTC",0x7DF,"04 14 FF FF FF 00 00 00",False)]:
+            b = QPushButton(nm); b.clicked.connect(lambda _, a=aid, h=hx, e=ex: (self.tid.setText(f"{a:X}"), self.tdt.setText(h), self.tex.setChecked(e))); pb.addWidget(b)
+        l3.addLayout(pb); tb = QHBoxLayout(); self.tid = QLineEdit("18EA00F9"); self.tdt = QLineEdit("CA FE 00"); self.tex = QCheckBox("29-bit"); self.tex.setChecked(True); btx = QPushButton("Send"); btx.clicked.connect(self._tx)
+        [tb.addWidget(x) for x in (QLabel("ID:"), self.tid, QLabel("Data:"), self.tdt, self.tex, btx)]; l3.addLayout(tb); self.tlog = QTextEdit(); self.tlog.setReadOnly(True); l3.addWidget(self.tlog); self.tabs.addTab(t3, "3. Bidirectional")
+        t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(os.getenv(chr(71)+chr(69)+chr(77)+chr(73)+chr(78)+chr(73)+chr(95)+chr(65)+chr(80)+chr(73)+chr(95)+chr(75)+chr(69)+chr(89), "")); self.kin.setPlaceholderText("GEMINI_API_KEY...")
+        l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
+        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask)
+        ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent")
+        self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
+        self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
+
+    def _load_g(self):
+        cfg = os.path.join(os.path.dirname(DB), "dashboard.json")
+        names = json.load(open(cfg)) if os.path.exists(cfg) else ["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque"]
+        for i, n in enumerate(names):
+            lb = QLabel(f"{n}: ---"); lb.setAlignment(Qt.AlignCenter); lb.setStyleSheet("background:#161B22;border:1px solid #30363D;padding:12px;font-weight:bold")
+            self.grid.addWidget(lb, i//3, i%3); self.cards[n] = lb
+
+    def _save_g(self):
+        json.dump(list(self.cards.keys()), open(os.path.join(os.path.dirname(DB), "dashboard.json"), "w"))
+
+    def _add_g(self, n):
+        n = n.strip()
+        if not n or n in self.cards: return
+        i = len(self.cards); lb = QLabel(f"{n}: ---"); lb.setAlignment(Qt.AlignCenter); lb.setStyleSheet("background:#161B22;border:1px solid #30363D;padding:12px;font-weight:bold")
+        self.grid.addWidget(lb, i//3, i%3); self.cards[n] = lb; self._save_g()
+
+    def _rem_g(self, n):
+        n = n.strip()
+        if n in self.cards:
+            self.cards[n].deleteLater(); del self.cards[n]; self._save_g()
+
+    def _net(self):
+        on = is_online(); self.bdg.setText("ONLINE" if on else "OFFLINE"); self.bdg.setStyleSheet(f"padding:6px;background:{'#238636' if on else '#9E6A03'};font-weight:bold")
+
+    def _conn(self):
+        i, br, fd = self.adp.currentIndex(), int(self.br.currentText()), self.fd.isChecked()
+        if i == 0: self.w.up_slcan("/dev/ttyACM0", br, "can0"); self.w.start_can("can0", fd)
+        elif i == 1: self.w.start_can("can0", fd)
+        elif i == 2: self.w.start_elm()
+        else: self.w.start_kl()
+    def _rx(self, ts, idh, inf, raw):
+        if self.tbl.rowCount() > 200: self.tbl.removeRow(0)
+        r = self.tbl.rowCount(); self.tbl.insertRow(r)
+        for c, v in enumerate((ts, idh, inf, raw)): self.tbl.setItem(r, c, QTableWidgetItem(v))
+        self.tbl.scrollToBottom()
+
+    def _tl(self, d):
+        for k, v in d.items():
+            if k in self.cards: self.cards[k].setText(f"{k}: {v}")
+
+    def _flt(self, spn, fmi, oc):
+        nm, fd, nt = self.db.lookup(spn, fmi); tag = f"SPN {spn} FMI {fmi} (x{oc}): {nm}"
+        if tag not in self.faults:
+            self.faults.append(tag); self.dtbl.insertRow(0)
+            for c, v in enumerate((f"ACTIVE SPN {spn}/{fmi}", "J1939 DM1", fd, nt)): self.dtbl.setItem(0, c, QTableWidgetItem(v))
+
+    def _srch(self):
+        self.dtbl.setRowCount(0)
+        for row in self.db.search(self.qin.text()):
+            idx = self.dtbl.rowCount(); self.dtbl.insertRow(idx)
+            for c, v in enumerate(row): self.dtbl.setItem(idx, c, QTableWidgetItem(str(v)))
+    def _ldbc(self):
+        p, _ = QFileDialog.getOpenFileName(self, "DBC", "", "DBC (*.dbc)")
+        if p: self.w.dbc = cantools.database.load_file(p); QMessageBox.information(self, "DBC", f"Loaded {len(self.w.dbc.messages)} msgs")
+
+    def _lcsv(self):
+        p, _ = QFileDialog.getOpenFileName(self, "CSV", "", "CSV (*.csv)")
+        if p: n = self.db.import_csv(p); self._srch(); QMessageBox.information(self, "CSV", f"Imported {n} codes")
+
+    def _tx(self):
+        try:
+            aid, dat = int(self.tid.text().strip(), 16), bytes.fromhex(self.tdt.text().strip())
+            if self.w.send(aid, dat, self.tex.isChecked(), self.fd.isChecked()): self.tlog.append(f"TX -> 0x{aid:X} [{dat.hex(chr(32)).upper()}]")
+        except Exception as e: self.tlog.append(f"ERR -> {e}")
+
+    def _ask(self):
+        q = self.ain.text().strip() or "Analyze live bus traffic and faults."
+        self.aout.append(f">>> {q}"); threading.Thread(target=lambda: self.aout.append(ask_ai(self.kin.text(), q, self.w.logs, self.faults)), daemon=True).start()
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv); app.setStyleSheet(CSS); w = MainWindow(); w.show(); sys.exit(app.exec())
