@@ -41,3 +41,28 @@ cd ~/DieselGodSuite && ./install.sh
 - **Module Topology Scanner:** Sweeps 0x7E0–0x7E5 ECUs, reads VINs (0x22 0xF190), and exports CSV Health Reports.
 - **Change-Finder Sniffer:** Highlights changing byte positions and masks static background bus traffic.
 - **Guided Actuators:** Automates 0x10 0x03 + 0x3E 0x00 before running UDS routines.
+
+---
+
+## GM OBD-I ALDL Setup (1988–1995 Trucks & Vans)
+
+### 1. Required Hardware
+* **Adapter:** USB VAG-COM KKL cable (`CH340` or `FTDI`) paired with a **12-Pin GM ALDL to 16-Pin OBD-II adapter**. *(Note: CANable / Jhoinrch CAN transceivers do not support 8192-baud single-wire UART ALDL.)*
+* **Linux Baud Lock:** `gm_aldl.py` automatically uses Linux `termios2` (`BOTHER`) ioctls so `CH340` adapters lock accurately onto **8192 baud**.
+
+### 2. 12-Pin GM ALDL to 16-Pin OBD-II Pinout
+Verify continuity with a multimeter before connecting:
+
+| 12-Pin GM ALDL | Signal Function | 16-Pin OBD-II Target |
+| :--- | :--- | :--- |
+| **Pin A** (Top-Right) | Chassis / Signal Ground | **Pin 4 & Pin 5** (Ground) |
+| **Pin B** (Next to A) | Diagnostic Test Enable | Jumper to **Pin A** for dash flash codes |
+| **Pin M** (Bottom-Left) | **8192-Baud Serial Data** (4L80E TCM / 5.7L PCM) | **Pin 7** (K-Line on VAG-KKL) |
+| **Pin G** or **Pin H** | +12V Battery (Powers KKL level shifter) | **Pin 16** (+12V Battery) |
+
+*(Note: If your adapter routes GM Pin M to OBD-II Pin 9 instead of Pin 7, bridge Pin 7 and Pin 9.)*
+
+### 3. Supported GM OBD-I Modules
+* **Standalone 4L80E TCM (1991–1995 Mechanical 6.2L / 6.5L Diesel):** Select **`GM OBD-I ALDL - 4L80E TCM (8192)`** (Node `0xF2`) to stream pump-mounted TPS voltage/percentage, transmission fluid temp, input/output shaft RPM, commanded gear, and TCC lockup.
+* **1994–1995 5.7L TBI + 4L60E PCM:** Select **`GM OBD-I ALDL - 5.7L + 4L60E (8192)`** (Node `0xF4`) to stream RPM, coolant temp, TPS voltage, MAP, and transmission fluid temp.
+* **Offline Code Lookup:** Search `GM-OBD1`, `4L80E`, or `4L60E` in the Fault Database tab for all 47 GM 2-digit flash code definitions.

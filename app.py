@@ -1,3 +1,4 @@
+from gm_aldl import GMALDLClient
 from pro_tools import ProToolsTab
 import json
 import json
@@ -33,6 +34,13 @@ class DiagnosticDB:
     def search(self, q):
         t = q.strip()
         with sqlite3.connect(DB) as c:
+            if t.upper().startswith("GM") or "4L80" in t.upper() or "4L60" in t.upper() or "ALDL" in t.upper():
+                rows = c.execute(
+                    "SELECT code, system, title, description FROM obd1_codes WHERE code LIKE ? OR title LIKE ? OR description LIKE ? LIMIT 100",
+                    (f"%{t}%", f"%{t}%", f"%{t}%"),
+                ).fetchall()
+                if rows:
+                    return rows
             if not t:
                 return list(c.execute("SELECT code, manufacturer, description, probable_causes || ' ' || service_action FROM fault_codes LIMIT 100"))
             out = list(c.execute("SELECT code, manufacturer, description, probable_causes || ' ' || service_action FROM fault_fts WHERE fault_fts MATCH ? LIMIT 150", (f'"{t}"*',)))
@@ -81,7 +89,7 @@ def decode_j1939(pgn, d):
 class BusWorker(QObject):
     rx = Signal(str,str,str,str); telem = Signal(dict); fault = Signal(int,int,int); stat = Signal(str)
     def __init__(self):
-        super().__init__(); self.run = False; self.bus = self.elm = self.kl = self.dbc = None; self.logs = []
+        super().__init__(); self.run = False; self.bus = self.elm = self.kl = self.aldl = self.dbc = None; self.logs = []
     def up_slcan(self, port="/dev/ttyACM0", br=250000, ifc="can0"):
         flg = {125000:"-s4",250000:"-s5",500000:"-s6",1000000:"-s8"}.get(br,"-s5")
         for c in [["sudo","pkill","-f",f"slcand.*{ifc}"],["sudo","slcand","-o","-c",flg,port,ifc],["sudo","ip","link","set","up",ifc]]: subprocess.run(c,check=False)
@@ -115,7 +123,62 @@ class BusWorker(QObject):
             if o:
                 try: o.shutdown() if hasattr(o,"shutdown") else o.close()
                 except Exception: pass
-        self.bus = self.elm = self.kl = None; self.stat.emit("Disconnected")
+        if self.aldl:
+            try: self.aldl.disconnect()
+            except Exception: pass
+        self.bus = self.elm = self.kl = self.aldl = None; self.stat.emit("Disconnected")
+
+    def start_aldl(self, mode_type="4L80E", port="/dev/ttyUSB0"):
+        self.stop()
+        try:
+            self.aldl = GMALDLClient(port=port, baudrate=8192)
+            self.aldl.connect()
+            self.run = True
+            self.stat.emit(f"Connected: GM OBD-I ALDL {mode_type} (8192 baud @ {port})")
+            threading.Thread(target=self._aldl_loop, args=(mode_type,), daemon=True).start()
+        except Exception as e:
+            self.stat.emit(f"ALDL Error: {e}")
+
+    def _aldl_loop(self, mode_type):
+        dev_id = 0xF2 if mode_type == "4L80E" else 0xF4
+        while self.run and self.aldl:
+            try:
+                raw_bytes = self.aldl.request_mode(device_id=dev_id, mode=0x01, msg_id=0x00)
+                ts = f"{time.time():.3f}"
+                if raw_bytes:
+                    raw_hex = raw_bytes.hex(" ").upper()
+                    dec = (
+                        self.aldl.decode_4l80e_stream(raw_bytes)
+                        if mode_type == "4L80E"
+                        else self.aldl.decode_57_4l60e_stream(raw_bytes)
+                    )
+                    tl = {}
+                    info = f"ALDL {mode_type}"
+                    if dec and "note" not in dec:
+                        if mode_type == "4L80E":
+                            tl = {
+                                "Throttle Pedal": f"{dec['tps_volts']} V ({dec['tps_pct']}%)",
+                                "Trans Oil Temp": f"{dec['trans_temp_f']} °F",
+                                "Engine RPM": f"{dec['input_rpm']} ISS / {dec['output_rpm']} OSS",
+                            }
+                            info = f"Gear:{dec['commanded_gear']} TCC:{'LOCK' if dec['tcc_locked'] else 'OPEN'} TPS:{dec['tps_volts']}V"
+                        else:
+                            tl = {
+                                "Engine RPM": f"{dec['rpm']} rpm",
+                                "Coolant Temp": f"{dec['coolant_f']} °F",
+                                "Throttle Pedal": f"{dec['tps_volts']} V",
+                                "Boost Pressure": f"{dec['map_kpa']} kPa MAP",
+                                "Trans Oil Temp": f"{dec['trans_temp_f']} °F",
+                            }
+                            info = f"RPM:{dec['rpm']} CLT:{dec['coolant_f']}F TPS:{dec['tps_volts']}V"
+                    if tl:
+                        self.telem.emit(tl)
+                    self._rec(f"{ts}|0x{dev_id:02X}|{info}|{raw_hex}")
+                    self.rx.emit(ts, f"0x{dev_id:02X}", info, raw_hex)
+            except Exception as e:
+                self.stat.emit(f"ALDL Stream Err: {e}")
+                break
+            time.sleep(0.25)
 
     def send(self, aid, dat, ext=True, fd=False):
         if not self.bus: return False
@@ -186,7 +249,7 @@ class MainWindow(QMainWindow):
         super().__init__(); self.setWindowTitle("DieselGodSuite"); self.resize(1280, 800)
         self.db = DiagnosticDB(); self.w = BusWorker(); self.cards = {}; self.faults = []
         cw = QWidget(); self.setCentralWidget(cw); root = QVBoxLayout(cw); bar = QHBoxLayout()
-        self.adp = QComboBox(); self.adp.addItems(["Jhoinrch CANable 2.0 (SLCAN /dev/ttyACM0)","Native SocketCAN (can0)","ELM327 Wi-Fi","VAG-COM FTDI K-Line"])
+        self.adp = QComboBox(); self.adp.addItems(["Jhoinrch CANable 2.0 (SLCAN /dev/ttyACM0)","Native SocketCAN (can0)","ELM327 Wi-Fi","VAG-COM FTDI K-Line","GM OBD-I ALDL - 4L80E TCM (8192)","GM OBD-I ALDL - 5.7L + 4L60E (8192)"])
         self.br = QComboBox(); self.br.addItems(["250000","500000","125000","1000000"]); self.fd = QCheckBox("CAN-FD")
         bc = QPushButton("Connect"); bc.clicked.connect(self._conn); bd = QPushButton("Disconnect"); bd.setObjectName("r"); bd.clicked.connect(self.w.stop)
         self.bdg = QLabel("Net..."); [bar.addWidget(x) for x in (self.adp, self.br, self.fd, bc, bd, self.bdg)]; root.addLayout(bar)
@@ -242,7 +305,9 @@ class MainWindow(QMainWindow):
         if i == 0: self.w.up_slcan("/dev/ttyACM0", br, "can0"); self.w.start_can("can0", fd)
         elif i == 1: self.w.start_can("can0", fd)
         elif i == 2: self.w.start_elm()
-        else: self.w.start_kl()
+        elif i == 3: self.w.start_kl()
+        elif i == 4: self.w.start_aldl("4L80E", "/dev/ttyUSB0")
+        else: self.w.start_aldl("57_4L60E", "/dev/ttyUSB0")
     def _rx(self, ts, idh, inf, raw):
         if self.tbl.rowCount() > 200: self.tbl.removeRow(0)
         r = self.tbl.rowCount(); self.tbl.insertRow(r)
