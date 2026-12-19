@@ -1,3 +1,4 @@
+from nav_router import SuiteHierarchyBar, LegacyMultiMakePanel
 from gm_aldl import GMALDLClient
 from pro_tools import ProToolsTab
 import json
@@ -253,7 +254,9 @@ class MainWindow(QMainWindow):
         self.br = QComboBox(); self.br.addItems(["250000","500000","125000","1000000"]); self.fd = QCheckBox("CAN-FD")
         bc = QPushButton("Connect"); bc.clicked.connect(self._conn); bd = QPushButton("Disconnect"); bd.setObjectName("r"); bd.clicked.connect(self.w.stop)
         self.bdg = QLabel("Net..."); [bar.addWidget(x) for x in (self.adp, self.br, self.fd, bc, bd, self.bdg)]; root.addLayout(bar)
+        self.nav = SuiteHierarchyBar(); self.nav.route_changed.connect((lambda pr, sy: (self.tabs.setCurrentWidget(self.leg), self.leg.set_system(sy)) if any(k in sy.lower() for k in ('chrysler','renix','ford')) else (self.tabs.setCurrentIndex(4) if ('uds' in sy.lower() or 'sniffer' in sy.lower()) else self.tabs.setCurrentIndex(0)))); root.insertWidget(0, self.nav)
         self.tabs = QTabWidget(); root.addWidget(self.tabs)
+        self.leg = LegacyMultiMakePanel(); self.tabs.addTab(self.leg, '6. OBD-I Multi')
         t1 = QWidget(); l1 = QVBoxLayout(t1); gb = QHBoxLayout(); self.gpick = QComboBox(); self.gpick.setEditable(True)
         self.gpick.addItems(["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque","Throttle Pedal","Fuel Pressure","Fuel Temp","Intake Temp","Fuel Rate","Engine Hours","Trans Oil Temp"])
         ba = QPushButton("+ Add Gauge"); ba.clicked.connect(lambda: self._add_g(self.gpick.currentText()))
