@@ -1,3 +1,4 @@
+from voice_hook import marvin_say, marvin_listen
 from nav_router import SuiteHierarchyBar, LegacyMultiMakePanel
 from gm_aldl import GMALDLClient
 from pro_tools import ProToolsTab
@@ -241,11 +242,15 @@ def ask_ai(key, q, logs, faults):
     try:
         from google import genai
         c = genai.Client(api_key=key.strip())
-        return c.models.generate_content(model="gemini-2.5-flash", contents=f"Master diesel/marine diagnostic engineer. Direct answers. FAULTS:{faults[-8:]} LOGS:{logs[-25:]} Q:{q}").text
+        return c.models.generate_content(model="gemini-3.5-flash-lite", contents=f"Master diesel/marine diagnostic engineer. Direct answers. FAULTS:{faults[-8:]} LOGS:{logs[-25:]} Q:{q}").text
     except Exception as e: return f"[AI Error] {e}"
 
 CSS = "QWidget{background:#12151A;color:#E6EDF3;font-size:14px}QPushButton{background:#1F6FEB;color:#fff;border-radius:6px;padding:10px;font-weight:bold}QPushButton#r{background:#DA3633}QPushButton#s{background:#21262D;border:1px solid #30363D}QLineEdit,QComboBox,QTextEdit{background:#0D1117;border:1px solid #30363D;border-radius:5px;padding:8px}QTabBar::tab{background:#161B22;padding:12px 18px;font-weight:bold}QTabBar::tab:selected{background:#1F6FEB}QTableWidget{background:#0D1117;gridline-color:#21262D}"
 class MainWindow(QMainWindow):
+    ai_res = Signal(str)
+    mic_res = Signal(str)
+    ai_res = Signal(str)
+    ai_res = Signal(str)
     def __init__(self):
         super().__init__(); self.setWindowTitle("DieselGodSuite"); self.resize(1280, 800)
         self.db = DiagnosticDB(); self.w = BusWorker(); self.cards = {}; self.faults = []
@@ -272,11 +277,11 @@ class MainWindow(QMainWindow):
             b = QPushButton(nm); b.clicked.connect(lambda _, a=aid, h=hx, e=ex: (self.tid.setText(f"{a:X}"), self.tdt.setText(h), self.tex.setChecked(e))); pb.addWidget(b)
         l3.addLayout(pb); tb = QHBoxLayout(); self.tid = QLineEdit("18EA00F9"); self.tdt = QLineEdit("CA FE 00"); self.tex = QCheckBox("29-bit"); self.tex.setChecked(True); btx = QPushButton("Send"); btx.clicked.connect(self._tx)
         [tb.addWidget(x) for x in (QLabel("ID:"), self.tid, QLabel("Data:"), self.tdt, self.tex, btx)]; l3.addLayout(tb); self.tlog = QTextEdit(); self.tlog.setReadOnly(True); l3.addWidget(self.tlog); self.tabs.addTab(t3, "3. Bidirectional")
-        t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(os.getenv(chr(71)+chr(69)+chr(77)+chr(73)+chr(78)+chr(73)+chr(95)+chr(65)+chr(80)+chr(73)+chr(95)+chr(75)+chr(69)+chr(89), "")); self.kin.setPlaceholderText("GEMINI_API_KEY...")
+        t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(open(os.path.expanduser('~/.gemini_key')).read().strip() if os.path.exists(os.path.expanduser('~/.gemini_key')) else ""); self.kin.textChanged.connect(lambda s: open(os.path.expanduser('~/.gemini_key'),"w").write(s.strip())); self.kin.setPlaceholderText("GEMINI_API_KEY...")
         l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
-        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask)
+        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); bmic = QPushButton("🎙 Listen"); bmic.clicked.connect(self._mic); ab.addWidget(bmic)
         ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite")
-        self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
+        self.ai_res.connect(self.aout.append); self.ai_res.connect(self.aout.append); self.ai_res.connect(self._on_ai); self.mic_res.connect(self._on_mic); self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
         self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
 
     def _load_g(self):
@@ -348,9 +353,19 @@ class MainWindow(QMainWindow):
             if self.w.send(aid, dat, self.tex.isChecked(), self.fd.isChecked()): self.tlog.append(f"TX -> 0x{aid:X} [{dat.hex(chr(32)).upper()}]")
         except Exception as e: self.tlog.append(f"ERR -> {e}")
 
+
+    def _on_ai(self, r):
+        self.aout.append(r); marvin_say(r[:220])
+    def _on_mic(self, s):
+        if s: self.aout.append(f'[HEARD]: {s}'); self.ain.setText(s); self._ask()
+        else: self.aout.append('[MIC]: No speech detected')
+    def _mic(self):
+        self.aout.append("[LISTENING 5s...]"); threading.Thread(target=lambda: self.mic_res.emit(marvin_listen(5)), daemon=True).start()
+
     def _ask(self):
-        q = self.ain.text().strip() or "Analyze live bus traffic and faults."
-        self.aout.append(f">>> {q}"); threading.Thread(target=lambda: self.aout.append(ask_ai(self.kin.text(), q, self.w.logs, self.faults)), daemon=True).start()
+        q = self.ain.text().strip() or "Analyze live bus."
+        self.aout.append(f">>> {q}")
+        threading.Thread(target=lambda: self.ai_res.emit(str(ask_ai(self.kin.text().strip(), q, self.w.logs, self.faults))), daemon=True).start()
 
 if __name__ == "__main__":
     app = QApplication(sys.argv); app.setStyleSheet(CSS); w = MainWindow(); w.show(); sys.exit(app.exec())
