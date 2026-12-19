@@ -66,3 +66,7 @@ Verify continuity with a multimeter before connecting:
 * **Standalone 4L80E TCM (1991–1995 Mechanical 6.2L / 6.5L Diesel):** Select **`GM OBD-I ALDL - 4L80E TCM (8192)`** (Node `0xF2`) to stream pump-mounted TPS voltage/percentage, transmission fluid temp, input/output shaft RPM, commanded gear, and TCC lockup.
 * **1994–1995 5.7L TBI + 4L60E PCM:** Select **`GM OBD-I ALDL - 5.7L + 4L60E (8192)`** (Node `0xF4`) to stream RPM, coolant temp, TPS voltage, MAP, and transmission fluid temp.
 * **Offline Code Lookup:** Search `GM-OBD1`, `4L80E`, or `4L60E` in the Fault Database tab for all 47 GM 2-digit flash code definitions.
+
+## Multi-Make OBD-I & Voice Assistant Controls
+- **Protocol Hierarchy:** Use the top **Protocol -> System** dropdowns to switch between GM ALDL (8192/160 baud), Chrysler SCI (7812.5 baud), Jeep/Renault Renix (62,500 baud), Ford EEC-IV flash codes, OBD-II, J1939, and UDS.
+- **Voice Input & Stand By:** Tap **Listen (8s)** in the AI Agent tab for an 8-second voice query via the warm local Whisper daemon, or toggle **Stand By** to pause listening silently while working.
