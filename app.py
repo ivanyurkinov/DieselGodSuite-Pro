@@ -279,7 +279,7 @@ class MainWindow(QMainWindow):
         [tb.addWidget(x) for x in (QLabel("ID:"), self.tid, QLabel("Data:"), self.tdt, self.tex, btx)]; l3.addLayout(tb); self.tlog = QTextEdit(); self.tlog.setReadOnly(True); l3.addWidget(self.tlog); self.tabs.addTab(t3, "3. Bidirectional")
         t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(open(os.path.expanduser('~/.gemini_key')).read().strip() if os.path.exists(os.path.expanduser('~/.gemini_key')) else ""); self.kin.textChanged.connect(lambda s: open(os.path.expanduser('~/.gemini_key'),"w").write(s.strip())); self.kin.setPlaceholderText("GEMINI_API_KEY...")
         l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
-        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); bmic = QPushButton("🎙 Listen"); bmic.clicked.connect(self._mic); ab.addWidget(bmic)
+        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); self.bmic = QPushButton("🎙 Listen (8s)"); self.bmic.clicked.connect(self._mic); self.bsb = QPushButton("⏸ Stand By"); self.bsb.setCheckable(True); self.bsb.toggled.connect(self._sb); ab.addWidget(self.bmic); ab.addWidget(self.bsb)
         ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite")
         self.ai_res.connect(self.aout.append); self.ai_res.connect(self.aout.append); self.ai_res.connect(self._on_ai); self.mic_res.connect(self._on_mic); self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
         self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
@@ -359,8 +359,14 @@ class MainWindow(QMainWindow):
     def _on_mic(self, s):
         if s: self.aout.append(f'[HEARD]: {s}'); self.ain.setText(s); self._ask()
         else: self.aout.append('[MIC]: No speech detected')
+
+    def _sb(self, on):
+        self.bmic.setEnabled(not on)
+        if on: self.aout.append("[STANDING BY - waiting silently...]"); marvin_say("Standing by.")
+        else: self.aout.append("[READY]")
+
     def _mic(self):
-        self.aout.append("[LISTENING 5s...]"); threading.Thread(target=lambda: self.mic_res.emit(marvin_listen(5)), daemon=True).start()
+        self.aout.append("[LISTENING 8s...]"); threading.Thread(target=lambda: self.mic_res.emit(marvin_listen(8)), daemon=True).start()
 
     def _ask(self):
         q = self.ain.text().strip() or "Analyze live bus."

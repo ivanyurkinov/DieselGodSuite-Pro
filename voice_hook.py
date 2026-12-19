@@ -12,9 +12,12 @@ def marvin_say(text):
   subprocess.run(cmd, shell=True)
  threading.Thread(target=_run, daemon=True).start()
 
+import socket, time
 VPY = os.path.expanduser("~/voice-env/bin/python")
-def marvin_listen(sec=5):
- if not os.path.exists(VPY): return ""
- code = f"import sounddevice as sd,numpy as np;from faster_whisper import WhisperModel;a=sd.rec({sec}*16000,16000,1,'float32');sd.wait();m=WhisperModel('tiny.en',compute_type='int8');s,_=m.transcribe(a.flatten(),vad_filter=True);print(' '.join(x.text for x in s))"
- r = subprocess.run([VPY, "-c", code], capture_output=True, text=True)
- return r.stdout.strip()
+DMN = os.path.expanduser("~/DieselGodSuite/voice_daemon.py")
+def marvin_listen(sec=8):
+ try:
+  c = socket.create_connection(("127.0.0.1", 8765), timeout=sec+4)
+  c.sendall(str(sec).encode()); r = c.recv(4096).decode(); c.close(); return r
+ except OSError:
+  subprocess.Popen([VPY, DMN]); time.sleep(2.5); return marvin_listen(sec)
