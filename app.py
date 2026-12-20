@@ -36,7 +36,7 @@ class DiagnosticDB:
     def search(self, q):
         t = q.strip()
         with sqlite3.connect(DB) as c:
-            if t.upper().startswith("GM") or "4L80" in t.upper() or "4L60" in t.upper() or "ALDL" in t.upper():
+            if any(k in t.upper() for k in ("GM","FORD","CHRYSLER","4L80","4L60","ALDL","OBD-I")):
                 rows = c.execute(
                     "SELECT code, system, title, description FROM obd1_codes WHERE code LIKE ? OR title LIKE ? OR description LIKE ? LIMIT 100",
                     (f"%{t}%", f"%{t}%", f"%{t}%"),
@@ -273,7 +273,7 @@ class MainWindow(QMainWindow):
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
         [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
         fb = QHBoxLayout()
-        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN-"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","GM-"),("ALL","")]:
+        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN-"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","OBD-I"),("ALL","")]:
             btn = QPushButton(lbl); btn.setObjectName("s"); btn.setMinimumHeight(44)
             btn.clicked.connect(lambda _, q=term: (self.qin.setText(q), self._srch()))
             fb.addWidget(btn)
