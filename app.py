@@ -277,8 +277,8 @@ class MainWindow(QMainWindow):
         [lb.addWidget(x) for x in (self.brec, bclr, bcpn)]; l1.addLayout(lb); g = QGridLayout(); self.grid = g; self._load_g()
         l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setEditTriggers(QTableWidget.NoEditTriggers); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
-        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv); bdb = QPushButton("☁️ Sync & Rebuild DB"); bdb.clicked.connect(self._rebuild_db)
-        [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv, bdb)]; l2.addLayout(sb)
+        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv); bdb = QPushButton("☁️ Sync & Rebuild DB"); bdb.clicked.connect(self._rebuild_db); btxl = QPushButton("⚡ Load to Bidirectional"); btxl.clicked.connect(self._load_to_tx)
+        [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv, bdb, btxl)]; l2.addLayout(sb)
         fb = QHBoxLayout()
         for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","OBD-I"),("ALL","")]:
             btn = QPushButton(lbl); btn.setObjectName("s"); btn.setMinimumHeight(44)
@@ -476,6 +476,23 @@ class MainWindow(QMainWindow):
             out = f"[GIT SYNC]: {git_msg}\n\n[DB REBUILD]:\n{db_msg}"
             QTimer.singleShot(0, lambda: (self.ddetail.setPlainText(out), self._srch()))
         threading.Thread(target=_run, daemon=True).start()
+
+
+    def _load_to_tx(self):
+        import re
+        body = self.ddetail.toPlainText()
+        m_tx = re.search(r"TX\s+(?:0x)?([0-9A-Fa-f]{3,8})", body)
+        m_hx = re.search(r"HEX PAYLOAD:\s*([0-9A-Fa-f\s]+?)(?:\s*\(|\n|$)", body)
+        if not (m_tx and m_hx):
+            self.ddetail.append("\n[!] Select a UDS routine row first (must contain TX ID and HEX PAYLOAD).")
+            return
+        tx = m_tx.group(1).upper()
+        hx = " ".join(m_hx.group(1).strip().upper().split())
+        self.tid.setText(tx)
+        self.tdt.setText(hx)
+        self.tex.setChecked(len(tx) > 3)
+        self.tabs.setCurrentIndex(2)
+        self.tlog.append(f"[Loaded from DB] TX={tx} (29-bit={len(tx)>3}) DATA={hx}")
 
 if __name__ == "__main__":
     app = QApplication(sys.argv); app.setStyleSheet(CSS); w = MainWindow(); w.show(); sys.exit(app.exec())
