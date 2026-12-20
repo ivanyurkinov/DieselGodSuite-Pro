@@ -40,3 +40,13 @@ def run():
     print(f"[+] Packed {len(NEW_ENTRIES)} Marine/Diesel + {len(OBD1_ENTRIES)} OBD-I codes into diag.db!")
 
 if __name__ == "__main__": run()
+
+# Auto-include OEM Component, Medium-Duty Cab-Over, and Class 8 / Trailer ABS Pinouts
+try:
+    import seed_component_pinouts, seed_med_duty_trucks, seed_class8_trailer
+    seed_component_pinouts.seed()
+    seed_med_duty_trucks.run()
+    seed_med_duty_trucks.seed_pinouts()
+    seed_class8_trailer.seed()
+except Exception as _e:
+    print("Note running extended pinout seeders:", _e)
