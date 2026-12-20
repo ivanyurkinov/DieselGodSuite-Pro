@@ -268,7 +268,7 @@ class MainWindow(QMainWindow):
         brg = QPushButton("- Remove"); brg.setObjectName("r"); brg.clicked.connect(lambda: self._rem_g(self.gpick.currentText()))
         self.brec = QPushButton("⏺ Record CSV"); self.brec.setCheckable(True); self.brec.toggled.connect(self._rec_tog); self._csv_f = None; self._live = {}
         [gb.addWidget(x) for x in (QLabel("Gauge:"), self.gpick, ba, brg, self.brec)]; l1.addLayout(gb); g = QGridLayout(); self.grid = g; self._load_g()
-        l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
+        l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setEditTriggers(QTableWidget.NoEditTriggers); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
         [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
@@ -278,7 +278,14 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(lambda _, q=term: (self.qin.setText(q), self._srch()))
             fb.addWidget(btn)
         l2.addLayout(fb)
-        self.dtbl = QTableWidget(0, 4); self.dtbl.setHorizontalHeaderLabels(["Code","OEM","Description","Notes"]); self.dtbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l2.addWidget(self.dtbl); self.tabs.addTab(t2, "2. Faults & DB")
+        self.dtbl = QTableWidget(0, 4); self.dtbl.setEditTriggers(QTableWidget.NoEditTriggers); self.dtbl.setSelectionBehavior(QTableWidget.SelectRows); self.dtbl.setWordWrap(True)
+        self.dtbl.setHorizontalHeaderLabels(["Code","OEM","Description","Notes"])
+        hdr = self.dtbl.horizontalHeader(); hdr.setSectionResizeMode(QHeaderView.Stretch); hdr.setSectionResizeMode(0, QHeaderView.Fixed); hdr.setSectionResizeMode(1, QHeaderView.Fixed)
+        self.dtbl.setColumnWidth(0, 155); self.dtbl.setColumnWidth(1, 115)
+        self.dtbl.itemSelectionChanged.connect(self._show_detail)
+        self.ddetail = QTextEdit(); self.ddetail.setReadOnly(True); self.ddetail.setMaximumHeight(210); self.ddetail.setStyleSheet("font-family:monospace;font-size:13px;background:#0D1117;border:1px solid #30363D;padding:8px")
+        self.ddetail.setPlaceholderText("Tap any row above to view full notes & connector pinout diagram...")
+        l2.addWidget(self.dtbl, 3); l2.addWidget(self.ddetail, 2); self.tabs.addTab(t2, "2. Faults & DB")
         t3 = QWidget(); l3 = QVBoxLayout(t3); pb = QHBoxLayout()
         for nm, aid, hx, ex in [("Req DM1",0x18EA00F9,"CA FE 00",True),("UDS 10 03",0x7DF,"02 10 03 00 00 00 00 00",False),("Clear DTC",0x7DF,"04 14 FF FF FF 00 00 00",False)]:
             b = QPushButton(nm); b.clicked.connect(lambda _, a=aid, h=hx, e=ex: (self.tid.setText(f"{a:X}"), self.tdt.setText(h), self.tex.setChecked(e))); pb.addWidget(b)
@@ -372,8 +379,24 @@ class MainWindow(QMainWindow):
             self.faults.append(tag); self.dtbl.insertRow(0)
             for c, v in enumerate((f"ACTIVE SPN {spn}/{fmi}", "J1939 DM1", fd, nt)): self.dtbl.setItem(0, c, QTableWidgetItem(v))
 
+    def _show_detail(self):
+        r = self.dtbl.currentRow()
+        if r < 0: return
+        vals = [self.dtbl.item(r, c).text() if self.dtbl.item(r, c) else "" for c in range(4)]
+        cd, oem, desc, notes = vals
+        DIAGS = {
+            "PINOUT-OBD2": "  _______________________________\n / 1  2  3  4  5  6  7  8        \\\n|  9 10 11 12 13 14 15 16        |\n \\_______________________________/\n [4:Chassis GND] [5:Sig GND] [6:CAN-H] [7:K-Line] [14:CAN-L] [16:+12V]",
+            "PINOUT-ALDL12": "  _______________________\n | F  E  D  C  B  A      | <-- Latch Side (Top)\n | G  H  J  K  L  M      | <-- Bottom Row\n  \\_____________________/\n [A:GND->OBD 4/5] [B:Flash Jump] [E:160b] [M:8192b->OBD 7] [+12V->OBD 16]",
+            "PINOUT-J1939-9": "      .---( A:GND )---.\n    ( G:J1708-     B:+12/24V )\n   (  F:J1708+  E:SHD  C:CAN-H  )\n    (       D:CAN-L           )\n      '-----------------------'\n [60 Ohms across C & D | 250k/500k J1939]",
+            "PINOUT-NMEA2000": "      .---( 2:RED +12V )---.\n    ( 3:BLK GND     1:SHIELD )\n    ( 4:WHT CAN-H   5:BLU CAN-L )\n      '---------KEYWAY---------'\n [Micro-C 5-Pin | 250 kbps | 60 Ohms WHT-BLU]",
+            "PINOUT-VOLVO-PENTA": " [Volvo 8-Pin EVC] 1:GND | 2:+12V | 5:CAN-H | 6:CAN-L (250k)\n [MerCruiser 10-Pin] A:GND | B:+12V | C:CAN-H | D:CAN-L (250k)"
+        }
+        diag = DIAGS.get(cd.strip(), "")
+        txt = f"[{cd}] ({oem}) — {desc}\n\n{notes}" + (f"\n\n--- CONNECTOR PINOUT DIAGRAM ---\n{diag}" if diag else "")
+        self.ddetail.setPlainText(txt)
+
     def _srch(self):
-        self.dtbl.setRowCount(0)
+        self.dtbl.setRowCount(0); self.dtbl.resizeRowsToContents()
         for row in self.db.search(self.qin.text()):
             idx = self.dtbl.rowCount(); self.dtbl.insertRow(idx)
             for c, v in enumerate(row): self.dtbl.setItem(idx, c, QTableWidgetItem(str(v)))
