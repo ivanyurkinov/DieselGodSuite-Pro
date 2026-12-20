@@ -269,7 +269,8 @@ class MainWindow(QMainWindow):
         self.brec = QPushButton("⏺ Record CSV"); self.brec.setCheckable(True); self.brec.toggled.connect(self._rec_tog); self._csv_f = None; self._live = {}
         [gb.addWidget(x) for x in (QLabel("Gauge:"), self.gpick, ba, brg)]; l1.addLayout(gb)
         lb = QHBoxLayout(); bclr = QPushButton("🧹 Clear Feed"); bclr.setObjectName("s"); bclr.clicked.connect(lambda: self.tbl.setRowCount(0))
-        [lb.addWidget(x) for x in (self.brec, bclr)]; l1.addLayout(lb); g = QGridLayout(); self.grid = g; self._load_g()
+        bcpn = QPushButton("🗺 Chartplotter"); bcpn.setObjectName("s"); bcpn.clicked.connect(lambda: subprocess.Popen(["opencpn"], start_new_session=True))
+        [lb.addWidget(x) for x in (self.brec, bclr, bcpn)]; l1.addLayout(lb); g = QGridLayout(); self.grid = g; self._load_g()
         l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setEditTriggers(QTableWidget.NoEditTriggers); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
