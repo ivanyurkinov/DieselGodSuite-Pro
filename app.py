@@ -277,8 +277,8 @@ class MainWindow(QMainWindow):
         [lb.addWidget(x) for x in (self.brec, bclr, bcpn)]; l1.addLayout(lb); g = QGridLayout(); self.grid = g; self._load_g()
         l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setEditTriggers(QTableWidget.NoEditTriggers); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
-        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
-        [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
+        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv); bdb = QPushButton("🔄 Rebuild DB"); bdb.clicked.connect(self._rebuild_db)
+        [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv, bdb)]; l2.addLayout(sb)
         fb = QHBoxLayout()
         for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","OBD-I"),("ALL","")]:
             btn = QPushButton(lbl); btn.setObjectName("s"); btn.setMinimumHeight(44)
@@ -461,6 +461,17 @@ class MainWindow(QMainWindow):
             target=lambda: self.ai_res.emit(analyze_part_image(self.kin.text().strip(), img_path, note)),
             daemon=True
         ).start()
+
+
+    def _rebuild_db(self):
+        import subprocess, sys
+        self.ddetail.setPlainText("Rebuilding Encyclopedia Galactica (diag.db) from all seeders... Please wait...")
+        def _run():
+            script = os.path.join(os.path.dirname(DB), "seed_all_encyclopedia.py")
+            res = subprocess.run([sys.executable, script], capture_output=True, text=True)
+            out = (res.stdout + "\n" + res.stderr).strip() or "Database rebuild finished."
+            QTimer.singleShot(0, lambda: (self.ddetail.setPlainText(out), self._srch()))
+        threading.Thread(target=_run, daemon=True).start()
 
 if __name__ == "__main__":
     app = QApplication(sys.argv); app.setStyleSheet(CSS); w = MainWindow(); w.show(); sys.exit(app.exec())
