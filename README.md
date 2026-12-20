@@ -117,3 +117,33 @@ Verify continuity with a multimeter before connecting:
 * **Pin E:** J1939 Shield
 * **Pin F:** J1708 / J1587 (+) *(Legacy Heavy-Duty Serial)*
 * **Pin G:** J1708 / J1587 (-)
+
+## Marine NMEA 2000 & Sea-Trial Connectivity (CANable 2.0)
+
+Because **NMEA 2000** is electrically standard **250 kbps CAN 2.0B (29-bit extended frames)**, your CANable 2.0 connects directly to a vessel's Micro-C backbone without needing a proprietary marine gateway.
+
+### 1. Micro-C 5-Pin to CANable Wiring
+
+| Micro-C Wire Color | NMEA 2000 Signal | CANable 2.0 Target |
+| :--- | :--- | :--- |
+| **White** | `NET-H` (CAN High) | **CAN_H** |
+| **Blue** | `NET-L` (CAN Low) | **CAN_L** |
+| **Black** | `NET-C` (Ground) | **GND** |
+| **Bare** | Drain / Shield | **GND / Shield** *(leave floating if noisy)* |
+| **Red** | `NET-S` (+12V Backbone Power) | **DO NOT CONNECT** *(tape off safely)* |
+
+### 2. Marine Field Precautions
+* **Termination OFF:** Leave the CANable's 120-ohm terminating resistor **OFF** when tapping a live NMEA 2000 backbone (which already has two 120-ohm terminators measuring ~60 ohms across White & Blue).
+* **Ground Loop Protection:** Run the diagnostic tablet on **battery power** (unplugged from shore-power AC chargers/inverters) when using a non-isolated USB-to-CAN adapter on a boat.
+
+### 3. Linux Bring-Up & Simultaneous OpenCPN Sharing
+Bring up `can0` at **250,000 bps** (`-s5`):
+```bash
+# SLCAN firmware:
+sudo slcand -o -c -s5 /dev/ttyACM0 can0 && sudo ip link set up can0
+
+# Native gs_usb / candleLight firmware:
+sudo ip link set can0 up type can bitrate 250000
+```
+* In **DieselGodSuite**, select `can0`, set bitrate to `250000`, keep `FD=false`, and click **Connect** to decode live marine PGNs (`127488` Rapid Engine, `127489` Dynamic Engine, `129026` COG/SOG) and log sea-trial CSVs.
+* Linux SocketCAN natively multicasts `can0` frames, allowing **OpenCPN** (chartplotter) and **DieselGodSuite** (engine diagnostics) to monitor the exact same NMEA 2000 bus simultaneously.
