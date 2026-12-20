@@ -74,3 +74,46 @@ Verify continuity with a multimeter before connecting:
 - **Voice Input & Stand By:** Tap **Listen (8s)** in the AI Agent tab for an 8-second voice query via the warm local Whisper daemon, or toggle **Stand By** to pause listening silently while working.
 
 
+
+## Field Reference: Diagnostic Connector Pinouts & Wiring
+
+### 1. Standard 16-Pin OBD-II (J1962)
+```text
+      _______________________________
+     /  1   2   3   4   5   6   7   8 \
+
+    |  9  10  11  12  13  14  15  16   |
+     \________________________________/
+```
+* **Pin 2:** SAE J1850 VPW / PWM (+) *(Older GM/Ford)*
+* **Pin 4:** Chassis Ground
+* **Pin 5:** Signal Ground
+* **Pin 6:** CAN High (ISO 15765 / J2284) — *60Ω across Pins 6 & 14 with key off*
+* **Pin 7:** ISO 9141-2 / KWP2000 K-Line *(VAG-COM KKL data line)*
+* **Pin 10:** SAE J1850 PWM (-)
+* **Pin 14:** CAN Low (ISO 15765 / J2284)
+* **Pin 15:** ISO 9141-2 L-Line
+* **Pin 16:** Battery Power (+12V Unswitched)
+
+### 2. GM 12-Pin OBD-I (ALDL) & VAG-COM KKL Adapter Wiring
+```text
+     _______________________
+
+    |  F   E   D   C   B   A |  <-- Top Row (Latch Side)
+    |  G   H   J   K   L   M |  <-- Bottom Row
+     \______________________/
+```
+* **Pin A:** Ground *(Connect to OBD-II Pins 4 & 5)*
+* **Pin B:** Diagnostic Test Enable *(Jumper A + B with a paperclip to flash CEL codes)*
+* **Pin E:** 160-Baud Serial Data *(Older 1980s ECMs)*
+* **Pin M:** 8192-Baud Bidirectional Data *(1990s ECMs & Standalone 4L80E TCM — Connect to OBD-II Pin 7 K-Line)*
+* **12V Power:** ALDL has no battery pin; pull +12V from the cigarette lighter/battery to **OBD-II Pin 16** to power the VAG-COM KKL transceiver.
+
+### 3. Heavy-Duty 9-Pin Deutsch (SAE J1939 Type 1 / Type 2)
+* **Pin A:** Battery Ground (-)
+* **Pin B:** Unswitched Battery Power (+12V / +24V)
+* **Pin C:** J1939 CAN High (+) *(Connect to CANable CAN_H)*
+* **Pin D:** J1939 CAN Low (-) *(Connect to CANable CAN_L)*
+* **Pin E:** J1939 Shield
+* **Pin F:** J1708 / J1587 (+) *(Legacy Heavy-Duty Serial)*
+* **Pin G:** J1708 / J1587 (-)
