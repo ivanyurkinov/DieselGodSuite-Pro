@@ -147,3 +147,19 @@ sudo ip link set can0 up type can bitrate 250000
 ```
 * In **DieselGodSuite**, select `can0`, set bitrate to `250000`, keep `FD=false`, and click **Connect** to decode live marine PGNs (`127488` Rapid Engine, `127489` Dynamic Engine, `129026` COG/SOG) and log sea-trial CSVs.
 * Linux SocketCAN natively multicasts `can0` frames, allowing **OpenCPN** (chartplotter) and **DieselGodSuite** (engine diagnostics) to monitor the exact same NMEA 2000 bus simultaneously.
+
+## Sea-Trial Workflow: OpenCPN Chartplotter + DieselGodSuite (`can0`)
+
+Both **OpenCPN** and **DieselGodSuite Pro** can read the exact same `can0` NMEA 2000 interface simultaneously because Linux SocketCAN natively multicasts CAN frames to multiple listeners.
+
+### 1. One-Tap Marine Startup
+1. Connect your CANable 2.0 to the vessel's NMEA 2000 Micro-C backbone (**White = CAN_H**, **Blue = CAN_L**, **Black = GND**, **Red +12V = Disconnected**, **120Ω Terminator = OFF**).
+2. In **DieselGodSuite**, tap **`⚓ Marine N2K`** on the top bar to automatically bring up `can0` at **250,000 bps** (`FD=false`) and start streaming live engine, fuel, depth, rudder, and GPS gauges.
+3. Tap **`⏺ Record CSV`** on the **1. Live** tab to log timestamped sea-trial telemetry into `~/DieselGodSuite/logs/`.
+4. Tap **`🗺 Chartplotter`** on the **1. Live** tab to launch **OpenCPN** alongside the diagnostic suite.
+
+### 2. Configuring OpenCPN to Listen on `can0`
+1. Inside **OpenCPN**, open **Options** (gear/wrench icon) → **Connections** → **Add Connection**.
+2. Set **Type** to **CAN / SocketCAN (NMEA 2000)** and **Interface** to **`can0`**.
+3. Keep **Input** checked and **Output** unchecked (passive listen-only mode prevents accidental bus writes during sea trials).
+4. Click **Apply** and **OK** to overlay live vessel GPS (`PGN 129025/129026`) and water depth (`PGN 128267`) directly onto your NOAA ENC charts.
