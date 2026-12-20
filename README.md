@@ -163,3 +163,11 @@ Both **OpenCPN** and **DieselGodSuite Pro** can read the exact same `can0` NMEA 
 2. Set **Type** to **CAN / SocketCAN (NMEA 2000)** and **Interface** to **`can0`**.
 3. Keep **Input** checked and **Output** unchecked (passive listen-only mode prevents accidental bus writes during sea trials).
 4. Click **Apply** and **OK** to overlay live vessel GPS (`PGN 129025/129026`) and water depth (`PGN 128267`) directly onto your NOAA ENC charts.
+
+## 8. Inspection Cam & Visual Part / Pinout Scanner
+- **Multi-Camera & USB Borescope Support:** Toggle between Rear 8MP (`/dev/video0`), Front 5MP (`/dev/video2`), and external USB borescopes (`/dev/video6`) with `0°/90°/180°/270°` rotation, `1.0x–4.0x` digital zoom, precision crosshair overlay, flash/screen-torch toggle, and automatic battery-saving pause when switching tabs.
+- **Snapshots & Vision Identification:** Tap **SNAP PHOTO** to save timestamped JPEGs to `~/Pictures`, or tap **🔍 Identify Part & Pinout** to send the photo directly to the **4. AI Agent** tab for Gemini Vision OEM part-number OCR, Mitchell-style component location, wire colors, terminal pinouts, and multimeter test values.
+
+## Medium-Duty Cab-Over Trucks & Offline Pinout Encyclopedia (`diag.db`)
+- **Supported Makes:** Includes `med_duty_j1939.dbc` and offline `diag.db` entries (`seed_med_duty_trucks.py` & `seed_component_pinouts.py`) for **Hino** (J05E/J08E), **Isuzu** (4HK1/6HK1), **Mitsubishi Fuso** (4P10/Duonic), and **Nissan UD** (GH7/GH11), plus **GM 4L80E/4L60E/6.2L/6.5L/5.7L TBI** and **Marine ABYC/Volvo/MerCruiser** harnesses.
+- **Offline PINOUTS Filter:** Tap **PINOUTS** in **2. Faults & DB** (or search by make/component) to view ASCII connector face diagrams, wire colors, component locations, and ohm/voltage test specs with zero internet access.
