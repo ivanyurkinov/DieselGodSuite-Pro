@@ -263,10 +263,11 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(); root.addWidget(self.tabs)
         self.leg = LegacyMultiMakePanel(); self.tabs.addTab(self.leg, '6. OBD-I Multi')
         t1 = QWidget(); l1 = QVBoxLayout(t1); gb = QHBoxLayout(); self.gpick = QComboBox(); self.gpick.setEditable(True)
-        self.gpick.addItems(["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque","Throttle Pedal","Fuel Pressure","Fuel Temp","Intake Temp","Fuel Rate","Engine Hours","Trans Oil Temp"])
+        self.gpick.addItems(["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque","Throttle Pedal","Fuel Pressure","Fuel Temp","Intake Temp","Fuel Rate","Engine Hours","Trans Oil Temp","Raw Water Temp","EGT","Rail Pressure","Sea Speed (kts)","Trim/Tilt (%)"])
         ba = QPushButton("+ Add Gauge"); ba.clicked.connect(lambda: self._add_g(self.gpick.currentText()))
         brg = QPushButton("- Remove"); brg.setObjectName("r"); brg.clicked.connect(lambda: self._rem_g(self.gpick.currentText()))
-        [gb.addWidget(x) for x in (QLabel("Gauge:"), self.gpick, ba, brg)]; l1.addLayout(gb); g = QGridLayout(); self.grid = g; self._load_g()
+        self.brec = QPushButton("⏺ Record CSV"); self.brec.setCheckable(True); self.brec.toggled.connect(self._rec_tog); self._csv_f = None; self._live = {}
+        [gb.addWidget(x) for x in (QLabel("Gauge:"), self.gpick, ba, brg, self.brec)]; l1.addLayout(gb); g = QGridLayout(); self.grid = g; self._load_g()
         l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
@@ -285,7 +286,7 @@ class MainWindow(QMainWindow):
         [tb.addWidget(x) for x in (QLabel("ID:"), self.tid, QLabel("Data:"), self.tdt, self.tex, btx)]; l3.addLayout(tb); self.tlog = QTextEdit(); self.tlog.setReadOnly(True); l3.addWidget(self.tlog); self.tabs.addTab(t3, "3. Bidirectional")
         t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(open(os.path.expanduser('~/.gemini_key')).read().strip() if os.path.exists(os.path.expanduser('~/.gemini_key')) else ""); self.kin.textChanged.connect(lambda s: open(os.path.expanduser('~/.gemini_key'),"w").write(s.strip())); self.kin.setPlaceholderText("GEMINI_API_KEY...")
         l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
-        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); self.bmic = QPushButton("🎙 Listen (8s)"); self.bmic.clicked.connect(self._mic); self.bsb = QPushButton("⏸ Stand By"); self.bsb.setCheckable(True); self.bsb.toggled.connect(self._sb); ab.addWidget(self.bmic); ab.addWidget(self.bsb)
+        ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); self.bmic = QPushButton("🎙 Listen (8s)"); self.bmic.clicked.connect(self._mic); self.bsb = QPushButton("⏸ Stand By"); self.bsb.setCheckable(True); self.bsb.toggled.connect(self._sb); self.bread = QPushButton("🔊 Read Live Data"); self.bread.clicked.connect(self._speak_live); ab.addWidget(self.bmic); ab.addWidget(self.bsb); ab.addWidget(self.bread)
         ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite")
         self.ai_res.connect(self.aout.append); self.ai_res.connect(self.aout.append); self.ai_res.connect(self._on_ai); self.mic_res.connect(self._on_mic); self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
         self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
@@ -327,12 +328,43 @@ class MainWindow(QMainWindow):
         r = self.tbl.rowCount(); self.tbl.insertRow(r)
         for c, v in enumerate((ts, idh, inf, raw)): self.tbl.setItem(r, c, QTableWidgetItem(v))
         self.tbl.scrollToBottom()
-        try: self.pro.on_frame(int(idh, 16), bytes.fromhex(raw))
+        try:
+            aid, b = int(idh, 16), bytes.fromhex(raw)
+            self.pro.on_frame(aid, b)
+            pgn = (aid >> 8) & 0x1FFFF
+            if pgn == 127488 and len(b) >= 6:
+                rpm = int.from_bytes(b[1:3], "little") * 0.25
+                bst = round(int.from_bytes(b[3:5], "little") * 0.1 * 0.145038, 1)
+                self._tl({"Engine RPM": f"{rpm:.0f}", "Boost Pressure": f"{bst} psi", "Trim/Tilt (%)": f"{b[5]}%"})
+            elif pgn == 127489 and len(b) >= 12:
+                oilp = round(int.from_bytes(b[1:3], "little") * 100 * 0.000145038, 1)
+                clt = round((int.from_bytes(b[5:7], "little") * 0.01 - 273.15) * 1.8 + 32, 1)
+                alt = round(int.from_bytes(b[7:9], "little") * 0.01, 2)
+                self._tl({"Oil Pressure": f"{oilp} psi", "Coolant Temp": f"{clt} F", "Battery Voltage": f"{alt} V"})
+            elif pgn == 129026 and len(b) >= 6:
+                kts = round(int.from_bytes(b[4:6], "little") * 0.01 * 1.94384, 1)
+                self._tl({"Sea Speed (kts)": f"{kts} kts"})
         except Exception: pass
 
+    def _rec_tog(self, on):
+        if on:
+            os.makedirs("logs", exist_ok=True)
+            fn = time.strftime("logs/seatrial_%Y%m%d_%H%M%S.csv")
+            self._csv_f = open(fn, "w", newline=""); self._csv_w = csv.writer(self._csv_f)
+            self._csv_w.writerow(["Timestamp", "Telemetry", "Active_Faults"])
+            self.brec.setText("⏹ Stop CSV"); self.brec.setObjectName("r"); self.brec.setStyleSheet("background:#DA3633")
+            self.statusBar().showMessage(f"Logging sea-trial CSV -> {fn}")
+        else:
+            if self._csv_f: self._csv_f.close(); self._csv_f = None
+            self.brec.setText("⏺ Record CSV"); self.brec.setObjectName(""); self.brec.setStyleSheet("")
+            self.statusBar().showMessage("Sea-trial CSV log saved.")
+
     def _tl(self, d):
+        self._live.update(d)
         for k, v in d.items():
             if k in self.cards: self.cards[k].setText(f"{k}: {v}")
+        if getattr(self, "_csv_f", None):
+            self._csv_w.writerow([time.strftime("%H:%M:%S"), json.dumps(self._live), len(self.faults)])
 
     def _flt(self, spn, fmi, oc):
         nm, fd, nt = self.db.lookup(spn, fmi); tag = f"SPN {spn} FMI {fmi} (x{oc}): {nm}"
@@ -373,6 +405,11 @@ class MainWindow(QMainWindow):
 
     def _mic(self):
         self.aout.append("[LISTENING 8s...]"); threading.Thread(target=lambda: self.mic_res.emit(marvin_listen(8)), daemon=True).start()
+
+    def _speak_live(self):
+        stats = ", ".join(f"{k} {v}" for k, v in list(self._live.items())[:6]) or "no live telemetry yet"
+        msg = f"Status report: {len(self.faults)} active faults. Live readings: {stats}."
+        self.aout.append(f"[VOICE READOUT]: {msg}"); marvin_say(msg)
 
     def _ask(self):
         q = self.ain.text().strip() or "Analyze live bus."
