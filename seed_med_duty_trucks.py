@@ -126,3 +126,64 @@ def run():
 
 if __name__ == "__main__":
     run()
+
+MED_DUTY_PINOUTS = [
+    ("PINOUT", "HINO-J05E-J08E", "PINOUT-HINO-ECM", "Hino (155 / 195 / 268 / 338)",
+     "Hino J05E / J08E Denso ECM, SCV & Injector Harness Pinout",
+     "LOCATION: Passenger-side engine block (J08E) or cab-mounted ECM (155/195 COE).\n"
+     "ASCII CONNECTOR VIEW (Denso 4-Pin Rail / SCV & 2-Pin Injectors):\n"
+     "  FRP Sensor (3-Pin): [ 1:Gnd (Brn) | 2:Sig (Grn/Wht) | 3:+5V (Red/Yel) ]\n"
+     "  SCV Pump Valve (2-Pin): [ 1:+24V/+12V (Blk/Red) | 2:ECM PWM Gnd (Wht/Blk) ]\n"
+     "  DPR Diff Press (3-Pin): [ 1:+5V (Red) | 2:Sig (Yel) | 3:Gnd (Brn/Blk) ]",
+     "TEST SPECS: SCV coil = 1.9-2.3 Ohms @ 68F; FRP Pin 2 = ~1.0V idle, 4.2V max; "
+     "Injector solenoid coils = 0.45-0.85 Ohms (high-voltage piezo/EDU boost ~85V-110V)."),
+
+    ("PINOUT", "ISUZU-4HK1-6HK1", "PINOUT-ISUZU-ECM", "Isuzu NPR / NQR / NRR / FTR",
+     "Isuzu 4HK1 (5.2L) & 6HK1 (7.8L) Denso ECM, EDU & Rail Pinout",
+     "LOCATION: ECM behind passenger seat/kick panel; EDU (Injector Driver) on left frame/engine bracket.\n"
+     "ASCII CONNECTOR VIEW (Isuzu Cab Bulkhead & Rail Sensors):\n"
+     "  FRP Sensor (3-Pin): [ 1:Gnd (Blk/Wht) | 2:Sig (Lt Grn) | 3:+5V Ref (Gray) ]\n"
+     "  Cam/Crank Hall (3-Pin): [ 1:+12V/+5V (Red/Blk) | 2:Sig (Yel/Grn) | 3:Gnd (Brn) ]\n"
+     "  Turbo VNT Actuator (4-Pin): [ 1:+12V (Red/Yel) | 2:Gnd (Blk) | 3:CAN-H (Wht) | 4:CAN-L (Blu) ]",
+     "TEST SPECS: Check EDU +12V main fuse & chassis ground before diagnosing P0201-P0206 open injector codes; "
+     "verify 60 Ohms across VNT CAN-H (Wht) and CAN-L (Blu)."),
+]
+
+MED_DUTY_PINOUTS += [
+    ("PINOUT", "FUSO-4P10-DUONIC", "PINOUT-FUSO-4P10", "Mitsubishi Fuso FE / FG (4P10)",
+     "Mitsubishi Fuso 4P10 Bosch EDC17 ECM & Duonic Transmission Pinout",
+     "LOCATION: Driver-side cab rear wall / frame rail (Bosch EDC17) & Duonic 6-speed actuator.\n"
+     "ASCII CONNECTOR VIEW (Bosch Common Rail & DEF Dosing):\n"
+     "  Rail Pressure (3-Pin): [ 1:Gnd (Brn) | 2:Sig (Wht/Grn) | 3:+5V (Red/Blu) ]\n"
+     "  Fuel Metering Unit (2-Pin): [ 1:+12V Ign (Blk/Yel) | 2:ECM PWM (Blu/Wht) ]\n"
+     "  9-Pin J1939 / OBD-II: [ OBD Pin 6=CAN-H (Yel) | Pin 14=CAN-L (Grn) | Pin 16=+12V (Red) ]",
+     "TEST SPECS: Bosch MPROP metering valve = 2.6-3.2 Ohms; EGT sensors = ~200 Ohms @ 68F (PTC type). "
+     "Check frame-rail ground strap behind cab tilt latch for intermittent CAN loss."),
+
+    ("PINOUT", "NISSAN-UD-GH7", "PINOUT-UD-GH7", "Nissan UD (1800 / 2000 / 2600 / 3300)",
+     "Nissan UD GH7 / GH11 & J08E-Derived Engine / SCR Harness Pinout",
+     "LOCATION: Passenger-side cab interior kick panel (EMS ECU) & right frame SCR/ACM box.\n"
+     "ASCII CONNECTOR VIEW (UD Diagnostic & SCR NOx Bus):\n"
+     "  9-Pin Deutsch (Kick Panel): [ A:Gnd (Blk) | B:+12V (Red) | C:CAN-H (Yel) | D:CAN-L (Grn) ]\n"
+     "  NOx Sensor (4-Pin): [ 1:+24V/+12V (Red/Wht) | 2:Gnd (Blk) | 3:CAN-H (Wht) | 4:CAN-L (Blu) ]\n"
+     "  DEF Dosing Valve (2-Pin): [ 1:+12V/+24V (Pink) | 2:ACM Ground Control (Org/Blk) ]",
+     "TEST SPECS: DEF dosing injector coil = 12-16 Ohms; verify 60 Ohms across NOx sensor private CAN bus. "
+     "Inspect cab-tilt harness flex loop for chafed yellow/green CAN wires."),
+]
+
+def seed_pinouts():
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    codes = [e[2] for e in MED_DUTY_PINOUTS]
+    cur.execute(f"DELETE FROM fault_codes WHERE code IN ({','.join('?'*len(codes))})", codes)
+    cur.executemany(
+        "INSERT INTO fault_codes (protocol, system, code, manufacturer, description, probable_causes, service_action) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)", MED_DUTY_PINOUTS
+    )
+    cur.execute("INSERT INTO fault_fts(fault_fts) VALUES('rebuild')")
+    conn.commit()
+    conn.close()
+    print(f"Packed {len(MED_DUTY_PINOUTS)} medium-duty ASCII pinout & wiring diagrams into diag.db!")
+
+if __name__ == "__main__":
+    seed_pinouts()
