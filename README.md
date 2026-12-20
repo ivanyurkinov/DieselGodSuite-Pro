@@ -20,6 +20,8 @@ sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set u
 ./launch.sh
 ```
 
+
+
 ## 3. Using DieselGodSuite Pro
 - **Connection Bar:** Select `can0` (or `vcan0`), keep `FD=false` for Classic CAN 2.0 / J1939, and click **Connect**.
 - **Live Monitor & Gauges:** Decodes SAE J1939 PGNs (RPM, Torque, Boost, Rail Pressure, Coolant, Oil Pressure, DPF Delta-P, DEF Level) and persists custom gauge layouts in `dashboard.json`.
@@ -70,3 +72,5 @@ Verify continuity with a multimeter before connecting:
 ## Multi-Make OBD-I & Voice Assistant Controls
 - **Protocol Hierarchy:** Use the top **Protocol -> System** dropdowns to switch between GM ALDL (8192/160 baud), Chrysler SCI (7812.5 baud), Jeep/Renault Renix (62,500 baud), Ford EEC-IV flash codes, OBD-II, J1939, and UDS.
 - **Voice Input & Stand By:** Tap **Listen (8s)** in the AI Agent tab for an 8-second voice query via the warm local Whisper daemon, or toggle **Stand By** to pause listening silently while working.
+
+
