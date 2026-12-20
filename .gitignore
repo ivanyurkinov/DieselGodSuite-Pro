@@ -3,7 +3,6 @@ venv/
 .env
 __pycache__/
 backup_*/
-s*.py
 t_*.py
 p_*.py
 patch_app.py

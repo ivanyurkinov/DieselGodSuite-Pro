@@ -271,6 +271,12 @@ class MainWindow(QMainWindow):
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
         [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
+        fb = QHBoxLayout()
+        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN-"),("BUS CHECK","BUS-CHECK"),("GM ALDL","ALDL"),("ALL","")]:
+            btn = QPushButton(lbl); btn.setObjectName("s"); btn.setMinimumHeight(44)
+            btn.clicked.connect(lambda _, q=term: (self.qin.setText(q), self._srch()))
+            fb.addWidget(btn)
+        l2.addLayout(fb)
         self.dtbl = QTableWidget(0, 4); self.dtbl.setHorizontalHeaderLabels(["Code","OEM","Description","Notes"]); self.dtbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l2.addWidget(self.dtbl); self.tabs.addTab(t2, "2. Faults & DB")
         t3 = QWidget(); l3 = QVBoxLayout(t3); pb = QHBoxLayout()
         for nm, aid, hx, ex in [("Req DM1",0x18EA00F9,"CA FE 00",True),("UDS 10 03",0x7DF,"02 10 03 00 00 00 00 00",False),("Clear DTC",0x7DF,"04 14 FF FF FF 00 00 00",False)]:
