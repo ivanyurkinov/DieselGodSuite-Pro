@@ -7,3 +7,4 @@ j1939
 pyserial
 google-genai
 rich
+opencv-python-headless
