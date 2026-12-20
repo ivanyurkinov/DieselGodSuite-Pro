@@ -263,7 +263,7 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(); root.addWidget(self.tabs)
         self.leg = LegacyMultiMakePanel(); self.tabs.addTab(self.leg, '6. OBD-I Multi')
         t1 = QWidget(); l1 = QVBoxLayout(t1); gb = QHBoxLayout(); self.gpick = QComboBox(); self.gpick.setEditable(True)
-        self.gpick.addItems(["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque","Throttle Pedal","Fuel Pressure","Fuel Temp","Intake Temp","Fuel Rate","Engine Hours","Trans Oil Temp","Raw Water Temp","EGT","Rail Pressure","Sea Speed (kts)","Trim/Tilt (%)"])
+        self.gpick.addItems(["Engine RPM","Coolant Temp","Oil Pressure","Boost Pressure","Battery Voltage","Actual Torque","Throttle Pedal","Fuel Pressure","Fuel Temp","Intake Temp","Fuel Rate","Engine Hours","Trans Oil Temp","Raw Water Temp","EGT","Rail Pressure","Sea Speed (kts)","Trim/Tilt (%)","Water Depth (ft)","Rudder Angle","Fuel Level (%)"])
         ba = QPushButton("+ Add Gauge"); ba.clicked.connect(lambda: self._add_g(self.gpick.currentText()))
         brg = QPushButton("- Remove"); brg.setObjectName("r"); brg.clicked.connect(lambda: self._rem_g(self.gpick.currentText()))
         self.brec = QPushButton("⏺ Record CSV"); self.brec.setCheckable(True); self.brec.toggled.connect(self._rec_tog); self._csv_f = None; self._live = {}
@@ -273,7 +273,7 @@ class MainWindow(QMainWindow):
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
         [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
         fb = QHBoxLayout()
-        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN-"),("BUS CHECK","BUS-CHECK"),("GM ALDL","ALDL"),("ALL","")]:
+        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN-"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","GM-"),("ALL","")]:
             btn = QPushButton(lbl); btn.setObjectName("s"); btn.setMinimumHeight(44)
             btn.clicked.connect(lambda _, q=term: (self.qin.setText(q), self._srch()))
             fb.addWidget(btn)
@@ -351,6 +351,12 @@ class MainWindow(QMainWindow):
             elif pgn == 129026 and len(b) >= 6:
                 kts = round(int.from_bytes(b[4:6], "little") * 0.01 * 1.94384, 1)
                 self._tl({"Sea Speed (kts)": f"{kts} kts"})
+            elif pgn == 128267 and len(b) >= 5:
+                self._tl({"Water Depth (ft)": f"{round(int.from_bytes(b[1:5], 'little') * 0.01 * 3.28084, 1)} ft"})
+            elif pgn == 127245 and len(b) >= 6:
+                self._tl({"Rudder Angle": f"{round(int.from_bytes(b[4:6], 'little', signed=True) * 0.0001 * 57.2958, 1)} deg"})
+            elif pgn == 127505 and len(b) >= 4:
+                self._tl({"Fuel Level (%)": f"{round(int.from_bytes(b[1:3], 'little') * 0.004, 1)}%"})
         except Exception: pass
 
     def _rec_tog(self, on):
