@@ -275,7 +275,7 @@ class MainWindow(QMainWindow):
         bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv)
         [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv)]; l2.addLayout(sb)
         fb = QHBoxLayout()
-        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN-"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","OBD-I"),("ALL","")]:
+        for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","OBD-I"),("ALL","")]:
             btn = QPushButton(lbl); btn.setObjectName("s"); btn.setMinimumHeight(44)
             btn.clicked.connect(lambda _, q=term: (self.qin.setText(q), self._srch()))
             fb.addWidget(btn)
