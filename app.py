@@ -1,3 +1,4 @@
+from ai_assistant import analyze_part_image
 from camera_tab import InspectionCamTab
 from cal_workbench import CalWorkbenchTab
 from voice_hook import marvin_say, marvin_listen
@@ -300,7 +301,7 @@ class MainWindow(QMainWindow):
         t4 = QWidget(); l4 = QVBoxLayout(t4); self.kin = QLineEdit(); self.kin.setEchoMode(QLineEdit.Password); self.kin.setText(open(os.path.expanduser('~/.gemini_key')).read().strip() if os.path.exists(os.path.expanduser('~/.gemini_key')) else ""); self.kin.textChanged.connect(lambda s: open(os.path.expanduser('~/.gemini_key'),"w").write(s.strip())); self.kin.setPlaceholderText("GEMINI_API_KEY...")
         l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
         ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); self.bmic = QPushButton("🎙 Listen (8s)"); self.bmic.clicked.connect(self._mic); self.bsb = QPushButton("⏸ Stand By"); self.bsb.setCheckable(True); self.bsb.toggled.connect(self._sb); self.bread = QPushButton("🔊 Read Live Data"); self.bread.clicked.connect(self._speak_live); ab.addWidget(self.bmic); ab.addWidget(self.bsb); ab.addWidget(self.bread)
-        ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite"); self.cal = CalWorkbenchTab(); self.tabs.addTab(self.cal, "7. Calibration"); self.cam = InspectionCamTab(); self.tabs.addTab(self.cam, "8. Inspection Cam")
+        ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite"); self.cal = CalWorkbenchTab(); self.tabs.addTab(self.cal, "7. Calibration"); self.cam = InspectionCamTab(); self.tabs.addTab(self.cam, "8. Inspection Cam"); self.cam.identify_requested.connect(self._id_part)
         self.ai_res.connect(self.aout.append); self.ai_res.connect(self.aout.append); self.ai_res.connect(self._on_ai); self.mic_res.connect(self._on_mic); self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
         self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
 
@@ -450,6 +451,16 @@ class MainWindow(QMainWindow):
         q = self.ain.text().strip() or "Analyze live bus."
         self.aout.append(f">>> {q}")
         threading.Thread(target=lambda: self.ai_res.emit(str(ask_ai(self.kin.text().strip(), q, self.w.logs, self.faults))), daemon=True).start()
+
+
+    def _id_part(self, img_path):
+        note = self.ain.text().strip()
+        self.tabs.setCurrentIndex(3)
+        self.aout.append(f"\n>>> [VISION PART & PINOUT SCAN]: {img_path}")
+        threading.Thread(
+            target=lambda: self.ai_res.emit(analyze_part_image(self.kin.text().strip(), img_path, note)),
+            daemon=True
+        ).start()
 
 if __name__ == "__main__":
     app = QApplication(sys.argv); app.setStyleSheet(CSS); w = MainWindow(); w.show(); sys.exit(app.exec())
