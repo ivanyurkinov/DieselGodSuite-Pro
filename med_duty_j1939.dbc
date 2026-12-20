@@ -1,0 +1,44 @@
+VERSION "1.0"
+NS_ :
+BS_:
+BU_: ECM TCM ABS ACM IC
+
+BO_ 2364539904 EEC1_Engine_Controller_1: 8 ECM
+ SG_ EngineTorqueMode : 0|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ DriverDemandTorque : 8|8@1+ (1,-125) [-125|125] "%" Vector__XXX
+ SG_ ActualEngineTorque : 16|8@1+ (1,-125) [-125|125] "%" Vector__XXX
+ SG_ EngineSpeed_RPM : 24|16@1+ (0.125,0) [0|8031.875] "rpm" Vector__XXX
+
+BO_ 2364540160 EEC2_Throttle_Load: 8 ECM
+ SG_ AccelPedalPos1 : 8|8@1+ (0.4,0) [0|100] "%" Vector__XXX
+ SG_ EnginePercentLoad : 16|8@1+ (1,0) [0|250] "%" Vector__XXX
+
+BO_ 2566844926 ET1_Engine_Temps: 8 ECM
+ SG_ EngineCoolantTemp : 0|8@1+ (1,-40) [-40|210] "degC" Vector__XXX
+ SG_ FuelTemp1 : 8|8@1+ (1,-40) [-40|210] "degC" Vector__XXX
+ SG_ EngineOilTemp : 16|16@1+ (0.03125,-273) [-273|1735] "degC" Vector__XXX
+
+BO_ 2566844670 EFL_P1_Oil_Fuel_Pressure: 8 ECM
+ SG_ FuelDeliveryPressure : 0|8@1+ (4,0) [0|1000] "kPa" Vector__XXX
+ SG_ EngineOilPressure : 24|8@1+ (4,0) [0|1000] "kPa" Vector__XXX
+
+BO_ 2566837760 IC1_Intake_Boost_EGT: 8 ECM
+ SG_ DPF_Intake_Temp : 0|8@1+ (1,-40) [-40|210] "degC" Vector__XXX
+ SG_ BoostPressure : 8|8@1+ (2,0) [0|500] "kPa" Vector__XXX
+ SG_ IntakeManifoldTemp : 16|8@1+ (1,-40) [-40|210] "degC" Vector__XXX
+
+BO_ 2364536579 ETC1_Aisin_Trans: 8 TCM
+ SG_ TransOutputShaftSpeed : 8|16@1+ (0.125,0) [0|8031.875] "rpm" Vector__XXX
+ SG_ TransInputShaftSpeed : 40|16@1+ (0.125,0) [0|8031.875] "rpm" Vector__XXX
+
+BO_ 2566838275 TRF1_Trans_Fluids: 8 TCM
+ SG_ TransOilPressure : 0|8@1+ (16,0) [0|4000] "kPa" Vector__XXX
+ SG_ TransOilTemp : 32|16@1+ (0.03125,-273) [-273|1735] "degC" Vector__XXX
+
+BO_ 2566816256 AT1T1I_DEF_Tank: 8 ACM
+ SG_ DEF_Tank_Level : 0|8@1+ (0.4,0) [0|100] "%" Vector__XXX
+ SG_ DEF_Tank_Temp : 8|8@1+ (1,-40) [-40|210] "degC" Vector__XXX
+
+BO_ 2566832896 AT1IG1_DPF_Soot_Ash: 8 ACM
+ SG_ DPF_Soot_Load_Pct : 0|8@1+ (0.4,0) [0|100] "%" Vector__XXX
+ SG_ DPF_Ash_Load_Pct : 8|8@1+ (0.4,0) [0|100] "%" Vector__XXX
