@@ -50,3 +50,9 @@ try:
     seed_class8_trailer.seed()
 except Exception as _e:
     print("Note running extended pinout seeders:", _e)
+
+try:
+    import seed_uds_heavy_med
+    seed_uds_heavy_med.seed()
+except Exception as _e:
+    print("Note running UDS heavy/med seeder:", _e)

@@ -277,7 +277,7 @@ class MainWindow(QMainWindow):
         [lb.addWidget(x) for x in (self.brec, bclr, bcpn)]; l1.addLayout(lb); g = QGridLayout(); self.grid = g; self._load_g()
         l1.addLayout(g); self.tbl = QTableWidget(0, 4); self.tbl.setEditTriggers(QTableWidget.NoEditTriggers); self.tbl.setHorizontalHeaderLabels(["Time","ID","PGN/Info","Hex"]); self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); l1.addWidget(self.tbl); self.tabs.addTab(t1, "1. Live")
         t2 = QWidget(); l2 = QVBoxLayout(t2); sb = QHBoxLayout(); self.qin = QLineEdit(); self.qin.setPlaceholderText("Search SPN or DTC...")
-        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv); bdb = QPushButton("🔄 Rebuild DB"); bdb.clicked.connect(self._rebuild_db)
+        bs = QPushButton("Search"); bs.clicked.connect(self._srch); bdbc = QPushButton("Load .DBC"); bdbc.clicked.connect(self._ldbc); bcsv = QPushButton("Load .CSV"); bcsv.clicked.connect(self._lcsv); bdb = QPushButton("☁️ Sync & Rebuild DB"); bdb.clicked.connect(self._rebuild_db)
         [sb.addWidget(x) for x in (self.qin, bs, bdbc, bcsv, bdb)]; l2.addLayout(sb)
         fb = QHBoxLayout()
         for lbl, term in [("PINOUTS","PINOUT"),("NMEA 2000","PGN-12"),("J1939 SPN","SPN"),("BUS CHECK","BUS-CHECK"),("OBD-I CODES","OBD-I"),("ALL","")]:
@@ -465,11 +465,15 @@ class MainWindow(QMainWindow):
 
     def _rebuild_db(self):
         import subprocess, sys
-        self.ddetail.setPlainText("Rebuilding Encyclopedia Galactica (diag.db) from all seeders... Please wait...")
+        self.ddetail.setPlainText("Syncing GitHub repo & rebuilding Encyclopedia Galactica (diag.db)... Please wait...")
         def _run():
-            script = os.path.join(os.path.dirname(DB), "seed_all_encyclopedia.py")
+            repo_dir = os.path.dirname(DB)
+            g = subprocess.run(["git", "-C", repo_dir, "pull", "--ff-only"], capture_output=True, text=True)
+            git_msg = (g.stdout.strip() or g.stderr.strip() or "Offline / local mode")
+            script = os.path.join(repo_dir, "seed_all_encyclopedia.py")
             res = subprocess.run([sys.executable, script], capture_output=True, text=True)
-            out = (res.stdout + "\n" + res.stderr).strip() or "Database rebuild finished."
+            db_msg = (res.stdout + "\n" + res.stderr).strip() or "Database rebuild finished."
+            out = f"[GIT SYNC]: {git_msg}\n\n[DB REBUILD]:\n{db_msg}"
             QTimer.singleShot(0, lambda: (self.ddetail.setPlainText(out), self._srch()))
         threading.Thread(target=_run, daemon=True).start()
 
