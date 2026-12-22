@@ -10,7 +10,7 @@ def open_custom_baud(port, baud, timeout=0.5):
  return s
 
 class ChryslerSCIReader:
- def __init__(self, port="/dev/ttyUSB0"):
+ def __init__(self, port="/dev/diag_kline"):
   self.port, self.ser = port, None
  def poll(self, cmd):
   if not self.ser or not self.ser.is_open:
@@ -23,7 +23,7 @@ class ChryslerSCIReader:
   if self.ser: self.ser.close()
 
 class JeepRenixReader:
- def __init__(self, port="/dev/ttyUSB0"):
+ def __init__(self, port="/dev/diag_kline"):
   self.port, self.ser = port, None
  def read_frame(self):
   if not self.ser or not self.ser.is_open:

@@ -43,7 +43,7 @@ class LegacyMultiMakePanel(QWidget):
   lay.addWidget(g1)
   g2 = QGroupBox("Serial Bus Stream")
   h2 = QHBoxLayout(g2)
-  self.port_in = QLineEdit("/dev/ttyUSB0")
+  self.port_in = QLineEdit("/dev/diag_kline")
   btn2 = QPushButton("Poll Live")
   btn2.clicked.connect(self.poll)
   for w in (QLabel("Port:"), self.port_in, btn2): h2.addWidget(w)

@@ -1,4 +1,5 @@
 import os
+import glob
 import subprocess
 from datetime import datetime
 import cv2
@@ -8,6 +9,36 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QSlider
 )
 
+
+def detect_v4l2_cameras():
+    found = []
+    seen_groups = set()
+    for sys_path in sorted(glob.glob("/sys/class/video4linux/video*"),
+                           key=lambda p: int(os.path.basename(p).replace("video", ""))):
+        dev_name = os.path.basename(sys_path)
+        idx = int(dev_name.replace("video", ""))
+        name_file = os.path.join(sys_path, "name")
+        raw_name = open(name_file, encoding="utf-8", errors="ignore").read().strip() if os.path.exists(name_file) else ""
+        caps = subprocess.run(["v4l2-ctl", "-d", f"/dev/{dev_name}", "--info"], capture_output=True, text=True).stdout
+        if "Video Capture" not in caps:
+            continue
+        if "Integrated_Webcam_5M" in raw_name and "5M" in seen_groups:
+            continue
+        if "Integrated_Webcam_8M" in raw_name and "8M" in seen_groups:
+            continue
+        if "Integrated_Webcam_8M" in raw_name:
+            label = "Rear 8M"
+            seen_groups.add("8M")
+        elif "Integrated_Webcam_5M" in raw_name:
+            label = "Front 5M"
+            seen_groups.add("5M")
+        else:
+            clean = raw_name.split(":")[0].strip() or f"USB Cam {idx}"
+            label = f"USB: {clean[:18]}"
+        found.append((label, idx))
+    return found if found else [("Rear 8M", 0), ("Front 5M", 2)]
+
+
 class InspectionCamTab(QWidget):
     identify_requested = Signal(str)
 
@@ -15,10 +46,11 @@ class InspectionCamTab(QWidget):
         super().__init__(parent)
         self.save_dir = "/home/ivan/Pictures"
         os.makedirs(self.save_dir, exist_ok=True)
-        self.cameras = [("Rear 8M", 0), ("Front 5M", 2), ("USB Borescope", 6)]
+        self.cameras = detect_v4l2_cameras()
         self.cam_idx = 0
         self.rotation = 0
         self.zoom = 1.0
+        self.brightness_offset = 0
         self.crosshair = False
         self.cap = None
         self.torch_on = False
@@ -41,30 +73,61 @@ class InspectionCamTab(QWidget):
         self.view.setStyleSheet("background:#0f172a; color:#94a3b8; font-size:18px; border:1px solid #334155;")
         layout.addWidget(self.view, stretch=1)
 
-        self.status = QLabel("Save Path: /home/ivan/Pictures")
+        self.status = QLabel(f"Detected {len(self.cameras)} cam(s) | Save Path: /home/ivan/Pictures")
         self.status.setStyleSheet("color:#38bdf8; font-weight:bold;")
         layout.addWidget(self.status)
 
         zrow = QHBoxLayout()
         self.lbl_zoom = QLabel("Zoom: 1.0x")
-        self.lbl_zoom.setStyleSheet("font-size:15px; font-weight:bold; min-width:95px;")
+        self.lbl_zoom.setStyleSheet("font-size:14px; font-weight:bold; min-width:85px;")
         self.slider_zoom = QSlider(Qt.Horizontal)
         self.slider_zoom.setRange(10, 40)
         self.slider_zoom.setValue(10)
         self.slider_zoom.setStyleSheet("min-height:36px;")
         self.slider_zoom.valueChanged.connect(self._on_zoom)
+
+        self.lbl_bright = QLabel("Gain: 0")
+        self.lbl_bright.setStyleSheet("font-size:14px; font-weight:bold; min-width:65px;")
+        self.slider_bright = QSlider(Qt.Horizontal)
+        self.slider_bright.setRange(-60, 60)
+        self.slider_bright.setValue(0)
+        self.slider_bright.setStyleSheet("min-height:36px;")
+        self.slider_bright.valueChanged.connect(self._on_bright)
+
         self.btn_cross = QPushButton("Crosshair: OFF")
         self.btn_cross.setStyleSheet("min-height:42px; font-size:14px; font-weight:bold;")
         self.btn_cross.clicked.connect(self._toggle_cross)
-        zrow.addWidget(self.lbl_zoom); zrow.addWidget(self.slider_zoom, stretch=1); zrow.addWidget(self.btn_cross)
+
+        zrow.addWidget(self.lbl_zoom)
+        zrow.addWidget(self.slider_zoom, stretch=1)
+        zrow.addWidget(self.lbl_bright)
+        zrow.addWidget(self.slider_bright, stretch=1)
+        zrow.addWidget(self.btn_cross)
         layout.addLayout(zrow)
 
         btn_style = "min-height:48px; font-size:15px; font-weight:bold;"
         row1 = QHBoxLayout()
-        self.btn_toggle = QPushButton("Start Camera"); self.btn_toggle.setStyleSheet(btn_style); self.btn_toggle.clicked.connect(self.toggle_stream)
-        self.btn_switch = QPushButton("Cam: Rear 8M"); self.btn_switch.setStyleSheet(btn_style); self.btn_switch.clicked.connect(self.cycle_camera)
-        self.btn_rotate = QPushButton("Rotate: 0°"); self.btn_rotate.setStyleSheet(btn_style); self.btn_rotate.clicked.connect(self.cycle_rotation)
-        row1.addWidget(self.btn_toggle); row1.addWidget(self.btn_switch); row1.addWidget(self.btn_rotate)
+        self.btn_toggle = QPushButton("Start Camera")
+        self.btn_toggle.setStyleSheet(btn_style)
+        self.btn_toggle.clicked.connect(self.toggle_stream)
+
+        first_cam = self.cameras[0][0] if self.cameras else "None"
+        self.btn_switch = QPushButton(f"Cam: {first_cam}")
+        self.btn_switch.setStyleSheet(btn_style)
+        self.btn_switch.clicked.connect(self.cycle_camera)
+
+        self.btn_rescan = QPushButton("🔄 Scan Cams")
+        self.btn_rescan.setStyleSheet(btn_style)
+        self.btn_rescan.clicked.connect(self.rescan_cameras)
+
+        self.btn_rotate = QPushButton("Rotate: 0°")
+        self.btn_rotate.setStyleSheet(btn_style)
+        self.btn_rotate.clicked.connect(self.cycle_rotation)
+
+        row1.addWidget(self.btn_toggle)
+        row1.addWidget(self.btn_switch)
+        row1.addWidget(self.btn_rescan)
+        row1.addWidget(self.btn_rotate)
         layout.addLayout(row1)
 
         row2 = QHBoxLayout()
@@ -89,9 +152,26 @@ class InspectionCamTab(QWidget):
         self.zoom = val / 10.0
         self.lbl_zoom.setText(f"Zoom: {self.zoom:.1f}x")
 
+    def _on_bright(self, val):
+        self.brightness_offset = val
+        self.lbl_bright.setText(f"Gain: {val:+d}" if val != 0 else "Gain: 0")
+
     def _toggle_cross(self):
         self.crosshair = not self.crosshair
         self.btn_cross.setText(f"Crosshair: {'ON' if self.crosshair else 'OFF'}")
+
+    def rescan_cameras(self):
+        was_running = self.timer.isActive()
+        if was_running:
+            self.toggle_stream()
+        self.cameras = detect_v4l2_cameras()
+        usb_indices = [i for i, (lbl, _) in enumerate(self.cameras) if lbl.startswith("USB:")]
+        self.cam_idx = usb_indices[0] if usb_indices else 0
+        self.btn_switch.setText(f"Cam: {self.cameras[self.cam_idx][0]}")
+        cam_list = ", ".join([f"{lbl} (/dev/video{d})" for lbl, d in self.cameras])
+        self.status.setText(f"Found: {cam_list}")
+        if was_running or usb_indices:
+            self.toggle_stream()
 
     def toggle_stream(self):
         if self.timer.isActive():
@@ -105,9 +185,12 @@ class InspectionCamTab(QWidget):
             name, dev = self.cameras[self.cam_idx]
             self.cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
             if not self.cap.isOpened():
-                self.status.setText(f"Could not open {name} (/dev/video{dev})")
+                self.status.setText(f"Could not open {name} (/dev/video{dev}) — tap Scan Cams")
                 return
-            self.timer.start(40)
+            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+            self.timer.start(35)
             self.btn_toggle.setText("Stop Camera")
             self.status.setText(f"Streaming: {name} (/dev/video{dev})")
 
@@ -138,7 +221,7 @@ class InspectionCamTab(QWidget):
         if not self.cap:
             return
         ok, frame = self.cap.read()
-        if not ok:
+        if not ok or frame is None:
             return
         if self.rotation == 90:
             frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
@@ -146,6 +229,8 @@ class InspectionCamTab(QWidget):
             frame = cv2.rotate(frame, cv2.ROTATE_180)
         elif self.rotation == 270:
             frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        if self.brightness_offset != 0:
+            frame = cv2.convertScaleAbs(frame, alpha=1.0, beta=self.brightness_offset)
         if self.zoom > 1.0:
             h, w = frame.shape[:2]
             nh, nw = int(h / self.zoom), int(w / self.zoom)
@@ -160,8 +245,10 @@ class InspectionCamTab(QWidget):
             cv2.circle(frame, (cx, cy), 22, (0, 255, 0), 2)
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb.shape
-        img = QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888)
-        self.view.setPixmap(QPixmap.fromImage(img).scaled(self.view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        img = QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888).copy()
+        self.view.setPixmap(QPixmap.fromImage(img).scaled(
+            self.view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+        ))
 
     def take_snapshot(self):
         if self.last_frame is not None:

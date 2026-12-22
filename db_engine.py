@@ -135,7 +135,7 @@ class BusWorker(QObject):
         except Exception as e:
             self.status_rx.emit(f"ELM327 Error: {e}")
 
-    def start_kline(self, port="/dev/ttyUSB0", baud=10400):
+    def start_kline(self, port="/dev/diag_kline", baud=10400):
         self.stop()
         try:
             self.kline = serial.Serial(port, baudrate=baud, timeout=0.5)

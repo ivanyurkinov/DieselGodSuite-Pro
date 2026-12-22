@@ -114,7 +114,7 @@ class BusWorker(QObject):
             self.stat.emit(f"Connected: ELM327 ({host}:{port})")
             threading.Thread(target=self._elm_loop, daemon=True).start()
         except Exception as e: self.stat.emit(f"ELM Error: {e}")
-    def start_kl(self, port="/dev/ttyUSB0", baud=10400):
+    def start_kl(self, port="/dev/diag_kline", baud=10400):
         self.stop()
         try:
             self.kl = serial.Serial(port, baudrate=baud, timeout=0.5); self.run = True
@@ -133,7 +133,7 @@ class BusWorker(QObject):
             except Exception: pass
         self.bus = self.elm = self.kl = self.aldl = None; self.stat.emit("Disconnected")
 
-    def start_aldl(self, mode_type="4L80E", port="/dev/ttyUSB0"):
+    def start_aldl(self, mode_type="4L80E", port="/dev/diag_kline"):
         self.stop()
         try:
             self.aldl = GMALDLClient(port=port, baudrate=8192)
@@ -335,8 +335,8 @@ class MainWindow(QMainWindow):
         elif i == 1: self.w.start_can("can0", fd)
         elif i == 2: self.w.start_elm()
         elif i == 3: self.w.start_kl()
-        elif i == 4: self.w.start_aldl("4L80E", "/dev/ttyUSB0")
-        else: self.w.start_aldl("57_4L60E", "/dev/ttyUSB0")
+        elif i == 4: self.w.start_aldl("4L80E", "/dev/diag_kline")
+        else: self.w.start_aldl("57_4L60E", "/dev/diag_kline")
     def _rx(self, ts, idh, inf, raw):
         if self.tbl.rowCount() > 200: self.tbl.removeRow(0)
         r = self.tbl.rowCount(); self.tbl.insertRow(r)

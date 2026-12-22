@@ -55,7 +55,7 @@ GM_4L80E_CODES = {
 class GMALDLClient:
     """8192-Baud GM OBD-I ALDL Serial Interface for Standalone 4L80E TCM & ECMs."""
 
-    def __init__(self, port="/dev/ttyUSB0", baudrate=8192, timeout=0.4):
+    def __init__(self, port="/dev/diag_kline", baudrate=8192, timeout=0.4):
         self.port = port
         self.baudrate = baudrate
         self.timeout = timeout
