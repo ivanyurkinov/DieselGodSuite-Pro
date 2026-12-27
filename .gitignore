@@ -6,3 +6,4 @@ backup_*/
 t_*.py
 p_*.py
 patch_app.py
+telemetry_cfg.py

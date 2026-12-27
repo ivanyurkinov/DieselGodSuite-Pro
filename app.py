@@ -12,7 +12,7 @@ import can, serial, cantools
 from PySide6.QtCore import Qt, QTimer, QObject, Signal
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QComboBox, QLineEdit, QTabWidget, QTableWidget, QTableWidgetItem,
-    QTextEdit, QFileDialog, QGridLayout, QCheckBox, QHeaderView, QMessageBox)
+    QTextEdit, QFileDialog, QGridLayout, QCheckBox, QHeaderView, QMessageBox, QDialog)
 
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "diag.db")
 SPNS = [(190,"Engine Speed","RPM","Crankshaft speed"),(110,"Coolant Temp","C","Jacket water temp"),
@@ -234,26 +234,28 @@ class BusWorker(QObject):
             if d: ts = f"{time.time():.3f}"; raw = d.hex(" ").upper(); self._rec(f"{ts}|KL|{raw}"); self.rx.emit(ts,"KLINE","KWP",raw)
 def is_online():
     try:
-        socket.setdefaulttimeout(2.0)
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s: s.connect(("8.8.8.8", 53))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(2.0)
+            s.connect(("8.8.8.8", 53))
         return True
     except OSError: return False
 
 def ask_ai(key, q, logs, faults):
-    if not is_online(): return "[OFFLINE] Connect Wi-Fi/hotspot for AI Sniffer."
-    if not key.strip(): return "[NO API KEY] Paste GEMINI_API_KEY above."
-    try:
-        from google import genai
-        c = genai.Client(api_key=key.strip())
-        return c.models.generate_content(model="gemini-3.5-flash-lite", contents=f"Master diesel/marine diagnostic engineer. Direct answers. FAULTS:{faults[-8:]} LOGS:{logs[-25:]} Q:{q}").text
-    except Exception as e: return f"[AI Error] {e}"
+    from ai_fallback import ask_engineer
+    has_data = bool(logs or faults)
+    bus_state = (
+        f"ACTIVE FAULTS: {faults[-8:]}\nRECENT BUS FRAMES ({len(logs)} total): {logs[-25:]}"
+        if has_data else
+        "NO BUS DATA RECEIVED (0 frames, 0 faults). Do NOT invent 60-ohm, J1939, or CAN readings. Tell the user no packets were captured and check wiring/baud rate."
+    )
+    full_q = f"[TELEMETRY STATE]\n{bus_state}\n\n[TECHNICIAN QUERY]\n{q}"
+    return ask_engineer(full_q, api_key=key)
 
 CSS = "QWidget{background:#12151A;color:#E6EDF3;font-size:14px}QPushButton{background:#1F6FEB;color:#fff;border-radius:6px;padding:10px;font-weight:bold}QPushButton#r{background:#DA3633}QPushButton#s{background:#21262D;border:1px solid #30363D}QLineEdit,QComboBox,QTextEdit{background:#0D1117;border:1px solid #30363D;border-radius:5px;padding:8px}QTabBar::tab{background:#161B22;padding:12px 18px;font-weight:bold}QTabBar::tab:selected{background:#1F6FEB}QTableWidget{background:#0D1117;gridline-color:#21262D}"
 class MainWindow(QMainWindow):
     ai_res = Signal(str)
+    upd_res = Signal(bool, str, str)
     mic_res = Signal(str)
-    ai_res = Signal(str)
-    ai_res = Signal(str)
     def __init__(self):
         super().__init__(); self.setWindowTitle("DieselGodSuite"); self.resize(1280, 800)
         self.db = DiagnosticDB(); self.w = BusWorker(); self.cards = {}; self.faults = []
@@ -262,7 +264,10 @@ class MainWindow(QMainWindow):
         self.br = QComboBox(); self.br.addItems(["250000","500000","125000","1000000"]); self.fd = QCheckBox("CAN-FD")
         bc = QPushButton("Connect"); bc.clicked.connect(self._conn); bd = QPushButton("Disconnect"); bd.setObjectName("r"); bd.clicked.connect(self.w.stop)
         bn2k = QPushButton("⚓ Marine N2K"); bn2k.setObjectName("s"); bn2k.clicked.connect(lambda: (self.adp.setCurrentIndex(0), self.br.setCurrentText("250000"), self.fd.setChecked(False), self._conn()))
-        self.bdg = QLabel("Net..."); [bar.addWidget(x) for x in (self.adp, self.br, self.fd, bc, bn2k, bd, self.bdg)]; root.addLayout(bar)
+        self.bdg = QLabel("Net...")
+        self.bupd = QPushButton("🔄 v2026.12.27"); self.bupd.setObjectName("s"); self.bupd.clicked.connect(self._chk_upd)
+        self.bfb = QPushButton("💬 Feedback"); self.bfb.setObjectName("s"); self.bfb.clicked.connect(self._open_fb)
+        [bar.addWidget(x) for x in (self.adp, self.br, self.fd, bc, bn2k, bd, self.bupd, self.bfb, self.bdg)]; root.addLayout(bar)
         self.nav = SuiteHierarchyBar(); self.nav.route_changed.connect((lambda pr, sy: (self.tabs.setCurrentWidget(self.leg), self.leg.set_system(sy)) if any(k in sy.lower() for k in ('chrysler','renix','ford')) else (self.tabs.setCurrentIndex(4) if ('uds' in sy.lower() or 'sniffer' in sy.lower()) else self.tabs.setCurrentIndex(0)))); root.insertWidget(0, self.nav)
         self.tabs = QTabWidget(); root.addWidget(self.tabs)
         self.leg = LegacyMultiMakePanel(); self.tabs.addTab(self.leg, '6. OBD-I Multi')
@@ -302,8 +307,9 @@ class MainWindow(QMainWindow):
         l4.addWidget(self.kin); self.aout = QTextEdit(); self.aout.setReadOnly(True); l4.addWidget(self.aout)
         ab = QHBoxLayout(); self.ain = QLineEdit(); self.ain.setPlaceholderText("Ask AI about live bus..."); bai = QPushButton("Ask AI"); bai.clicked.connect(self._ask); self.bmic = QPushButton("🎙 Listen (8s)"); self.bmic.clicked.connect(self._mic); self.bsb = QPushButton("⏸ Stand By"); self.bsb.setCheckable(True); self.bsb.toggled.connect(self._sb); self.bread = QPushButton("🔊 Read Live Data"); self.bread.clicked.connect(self._speak_live); ab.addWidget(self.bmic); ab.addWidget(self.bsb); ab.addWidget(self.bread)
         ab.addWidget(self.ain); ab.addWidget(bai); l4.addLayout(ab); self.tabs.addTab(t4, "4. AI Agent"); self.pro = ProToolsTab(lambda: getattr(self.w, "bus", None), DB); self.tabs.addTab(self.pro, "5. Pro Suite"); self.cal = CalWorkbenchTab(); self.tabs.addTab(self.cal, "7. Calibration"); self.cam = InspectionCamTab(); self.tabs.addTab(self.cam, "8. Inspection Cam"); self.cam.identify_requested.connect(self._id_part)
-        self.ai_res.connect(self.aout.append); self.ai_res.connect(self.aout.append); self.ai_res.connect(self._on_ai); self.mic_res.connect(self._on_mic); self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
-        self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch()
+        self.ai_res.connect(self._on_ai); self.mic_res.connect(self._on_mic); self.w.rx.connect(self._rx); self.w.telem.connect(self._tl); self.w.fault.connect(self._flt); self.w.stat.connect(self.statusBar().showMessage)
+        self.upd_res.connect(self._on_upd); self._hb_sent = False
+        self.tm = QTimer(self); self.tm.timeout.connect(self._net); self.tm.start(5000); self._net(); self._srch(); self._chk_upd(silent=True)
 
     def _load_g(self):
         cfg = os.path.join(os.path.dirname(DB), "dashboard.json")
@@ -328,6 +334,10 @@ class MainWindow(QMainWindow):
 
     def _net(self):
         on = is_online(); self.bdg.setText("ONLINE" if on else "OFFLINE"); self.bdg.setStyleSheet(f"padding:6px;background:{'#238636' if on else '#9E6A03'};font-weight:bold")
+        if on and not getattr(self, "_hb_sent", False):
+            self._hb_sent = True
+            from updater_feedback import send_telemetry_or_feedback
+            send_telemetry_or_feedback("heartbeat")
 
     def _conn(self):
         i, br, fd = self.adp.currentIndex(), int(self.br.currentText()), self.fd.isChecked()
@@ -431,8 +441,12 @@ class MainWindow(QMainWindow):
     def _on_ai(self, r):
         self.aout.append(r); marvin_say(r[:220])
     def _on_mic(self, s):
-        if s: self.aout.append(f'[HEARD]: {s}'); self.ain.setText(s); self._ask()
-        else: self.aout.append('[MIC]: No speech detected')
+        if not s:
+            self.aout.append('[MIC]: No speech detected'); return
+        low = s.lower()
+        if any(phrase in low for phrase in ('status report', 'bus status', 'j1939', 'active faults', 'no live telemetry')):
+            self.aout.append(f'[MIC IGNORED SELF-ECHO]: {s}'); return
+        self.aout.append(f'[HEARD]: {s}'); self.ain.setText(s); self._ask()
 
     def _sb(self, on):
         self.bmic.setEnabled(not on)
@@ -493,6 +507,47 @@ class MainWindow(QMainWindow):
         self.tex.setChecked(len(tx) > 3)
         self.tabs.setCurrentIndex(2)
         self.tlog.append(f"[Loaded from DB] TX={tx} (29-bit={len(tx)>3}) DATA={hx}")
+
+    def _chk_upd(self, silent=False):
+        self._upd_silent = silent
+        if not silent:
+            self.bupd.setText("⏳ Checking...")
+        from updater_feedback import check_for_update
+        check_for_update(lambda avail, ver, err: self.upd_res.emit(avail, ver, err or ""))
+
+    def _on_upd(self, avail, ver, err):
+        from updater_feedback import get_local_version, apply_git_update
+        cur = get_local_version()
+        if err and not self._upd_silent:
+            self.bupd.setText(f"🔄 v{cur}")
+            QMessageBox.warning(self, "Update Check", f"Could not reach GitHub:\n{err}")
+            return
+        if avail:
+            self.bupd.setText(f"⬆️ Update v{ver}")
+            self.bupd.setStyleSheet("background:#D29922;color:#000;font-weight:bold")
+            if not self._upd_silent and QMessageBox.question(self, "Update Available", f"Version {ver} is available (current: {cur}). Pull update now?") == QMessageBox.Yes:
+                ok, out = apply_git_update()
+                QMessageBox.information(self, "Update Result", f"Success: {ok}\n\n{out}\n\nRestart DieselGodSuite to apply code changes.")
+        else:
+            self.bupd.setText(f"✅ v{cur}")
+            if not self._upd_silent:
+                QMessageBox.information(self, "Up to Date", f"DieselGodSuite v{cur} is up to date.")
+
+    def _open_fb(self):
+        dlg = QDialog(self); dlg.setWindowTitle("Send Feedback / Bug Report"); dlg.resize(460, 320)
+        lay = QVBoxLayout(dlg); kind = QComboBox(); kind.addItems(["Bug Report", "Feature Suggestion", "Pinout / DBC Request"])
+        msg = QTextEdit(); msg.setPlaceholderText("Describe the bug, vehicle/ECU, or feature idea...")
+        chk = QCheckBox("Attach recent AI & Bidirectional log tail"); chk.setChecked(True)
+        btn = QPushButton("📨 Send to Developer"); lay.addWidget(QLabel("Category:")); lay.addWidget(kind); lay.addWidget(msg); lay.addWidget(chk); lay.addWidget(btn)
+        def _send():
+            txt = msg.toPlainText().strip()
+            if not txt: return
+            logs = (self.aout.toPlainText()[-1200:] + "\n" + self.tlog.toPlainText()[-1200:]) if chk.isChecked() else ""
+            from updater_feedback import send_telemetry_or_feedback
+            send_telemetry_or_feedback(kind.currentText(), txt, logs)
+            QMessageBox.information(dlg, "Sent", "Feedback logged! (If offline, it will auto-send when back online.)")
+            dlg.accept()
+        btn.clicked.connect(_send); dlg.exec()
 
 if __name__ == "__main__":
     app = QApplication(sys.argv); app.setStyleSheet(CSS); w = MainWindow(); w.show(); sys.exit(app.exec())
