@@ -1,10 +1,13 @@
+import socket
+_orig_gai = socket.getaddrinfo
+socket.getaddrinfo = lambda *a, **k: _orig_gai(a[0], a[1], socket.AF_INET, *a[3:], **k)
 import hashlib, json, os, platform, subprocess, threading, urllib.request, uuid
 from datetime import datetime, timezone
 
 REPO_DIR = os.path.expanduser("~/DieselGodSuite")
 VERSION_FILE = os.path.join(REPO_DIR, "VERSION")
 QUEUE_FILE = os.path.join(REPO_DIR, "pending_telemetry.jsonl")
-REMOTE_VERSION_URL = "https://githubusercontent.com"
+REMOTE_VERSION_URL = "https://raw.githubusercontent.com/ivanyurkinov/DieselGodSuite-Pro/main/VERSION"
 
 try:
     from telemetry_cfg import SHEETS_WEBHOOK_URL
@@ -22,7 +25,7 @@ def get_machine_id():
 
 def get_public_ip():
     try:
-        req = urllib.request.Request("https://ipify.org", headers={"User-Agent": "DieselGodSuite"})
+        req = urllib.request.Request("https://api.ipify.org", headers={"User-Agent": "DieselGodSuite"})
         with urllib.request.urlopen(req, timeout=4) as r:
             return r.read().decode().strip()
     except Exception:
