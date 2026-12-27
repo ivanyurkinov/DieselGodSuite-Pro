@@ -5,8 +5,8 @@ cd "$HOME/DieselGodSuite" || exit 1
 
 if [ -x "$HOME/can-env/bin/python3" ]; then
     PYTHON="$HOME/can-env/bin/python3"
-elif [ -x "./venv/bin/python3" ]; then
-    PYTHON="./venv/bin/python3"
+elif [ -x "/home/ivan/can-env/bin/python3" ]; then
+    PYTHON="/home/ivan/can-env/bin/python3"
 else
     PYTHON="python3"
 fi

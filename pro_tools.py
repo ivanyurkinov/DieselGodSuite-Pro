@@ -89,6 +89,15 @@ class ProToolsTab(QTabWidget):
         self.worker.found.connect(lambda a,b,c,d: self._add_row(self.t_tbl, [a,b,c,d]))
         self.worker.start()
 
+    def export_report(self):
+        fn, _ = QFileDialog.getSaveFileName(self, "Save Health Report", os.path.expanduser("~/Desktop/HealthReport.csv"), "CSV (*.csv)")
+        if not fn: return
+        with open(fn, "w", newline="") as f:
+            wr = csv.writer(f); wr.writerow(["TX/RX", "Module", "Status", "VIN/Info"])
+            for r in range(self.t_tbl.rowCount()):
+                wr.writerow([self.t_tbl.item(r, c).text() for c in range(4)])
+        QMessageBox.information(self, "Saved", f"Health report exported to {fn}")
+
     def _build_sniffer(self):
         w = QWidget(); l = QVBoxLayout(w); h = QHBoxLayout()
         b1 = QPushButton("Mask Idle Noise"); b2 = QPushButton("Reset Mask")

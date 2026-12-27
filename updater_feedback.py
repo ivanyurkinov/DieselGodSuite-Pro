@@ -57,7 +57,7 @@ def _post_json(payload):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(SHEETS_WEBHOOK_URL, data=data, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=8) as r:
-        return r.status in (200, 302)
+        body = r.read().decode("utf-8", errors="ignore"); return r.status == 200 and "\"status\":\"ok\"" in body
 
 def flush_offline_queue():
     if not os.path.exists(QUEUE_FILE):
