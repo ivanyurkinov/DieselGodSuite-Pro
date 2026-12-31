@@ -1,5 +1,5 @@
 # DieselGodSuite Pro — Field Operator Manual
-Offline industrial, heavy-duty diesel, marine, and automotive CAN/J1939/UDS diagnostic suite for Linux.
+Offline industrial, heavy-duty diesel, marine, and automotive CAN/J1939/UDS diagnostic suite for Linux. and now windows!
 
 ## 1. Hardware & Connector Pinouts
 - **J1939 Heavy-Duty (9-Pin Deutsch HD10-9-1939P):** Pin A = Ground, Pin B = +12V/+24V Battery, Pin C = CAN-H, Pin D = CAN-L (250 kbps / 500 kbps).
